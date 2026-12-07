@@ -79,8 +79,10 @@ class OrbiTuneAudioEffects(
     }
 
     fun setEnabled(enabled: Boolean) {
-        equalizer?.enabled = enabled
-        bassBoost?.enabled = enabled
+        runCatching {
+            equalizer?.enabled = enabled
+            bassBoost?.enabled = enabled
+        }
         refreshState(enabled = enabled, bass = _state.value.bassBoostStrength, presetIdx = _state.value.currentPresetIndex)
         persist()
     }
@@ -99,10 +101,12 @@ class OrbiTuneAudioEffects(
     fun applyPreset(presetIndex: Int) {
         val eq = equalizer ?: return
         if (presetIndex < 0 || presetIndex >= eq.numberOfPresets) return
-        runCatching { eq.usePreset(presetIndex.toShort()) }
+        runCatching {
+            eq.usePreset(presetIndex.toShort())
+            eq.enabled = true
+            bassBoost?.enabled = true
+        }
         refreshState(enabled = true, bass = _state.value.bassBoostStrength, presetIdx = presetIndex)
-        eq.enabled = true
-        bassBoost?.enabled = true
         persist()
     }
 
