@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">OrbiTune</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_account">Account</string>
+    <string name="notification_channel_playback">OrbiTune Playback</string>
+</resources>

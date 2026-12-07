@@ -1,0 +1,533 @@
+package app.orbitune.ui.screens.search
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.orbitune.core.YouTubeClientManager
+import app.orbitune.data.db.LibraryRepository
+import app.orbitune.data.model.DownloadTaskState
+import app.orbitune.data.model.Track
+import app.orbitune.data.model.toTrackOrNull
+import app.orbitune.ui.components.OrbiTuneLogoLoader
+import app.orbitune.ui.components.TrackListRow
+import app.orbitune.ui.theme.LocalOrbiTuneColors
+import coil.compose.AsyncImage
+import com.maxrave.kotlinytmusicscraper.YouTube
+import com.maxrave.kotlinytmusicscraper.models.AlbumItem
+import com.maxrave.kotlinytmusicscraper.models.ArtistItem
+import com.maxrave.kotlinytmusicscraper.models.PlaylistItem
+import com.maxrave.kotlinytmusicscraper.models.SearchSuggestions
+import com.maxrave.kotlinytmusicscraper.models.SongItem
+import com.maxrave.kotlinytmusicscraper.models.VideoItem
+import com.maxrave.kotlinytmusicscraper.models.YTItem
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+enum class SearchCategory(val label: String, val filter: YouTube.SearchFilter) {
+    SONGS("Lagu", YouTube.SearchFilter.FILTER_SONG),
+    VIDEOS("Video", YouTube.SearchFilter.FILTER_VIDEO),
+    ALBUMS("Album", YouTube.SearchFilter.FILTER_ALBUM),
+    ARTISTS("Artis", YouTube.SearchFilter.FILTER_ARTIST),
+    PLAYLISTS("Playlist", YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST),
+}
+
+@Composable
+fun SearchScreen(
+    ytManager: YouTubeClientManager,
+    libraryRepository: LibraryRepository,
+    searchHistory: List<String>,
+    currentTrackId: String?,
+    downloadedIds: Set<String>,
+    activeDownloads: Map<String, DownloadTaskState>,
+    bottomContentPadding: Dp,
+    onPlayTrack: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onDownload: (Track) -> Unit,
+    onDeleteDownload: (String) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalOrbiTuneColors.current
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    var query by remember { mutableStateOf("") }
+    var submittedQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(SearchCategory.SONGS) }
+    var suggestions by remember { mutableStateOf<SearchSuggestions?>(null) }
+    var results by remember { mutableStateOf<List<YTItem>>(emptyList()) }
+    var continuation by remember { mutableStateOf<String?>(null) }
+    var isSearching by remember { mutableStateOf(false) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+
+    fun executeSearch(targetQuery: String, category: SearchCategory = selectedCategory) {
+        val clean = targetQuery.trim()
+        if (clean.isEmpty()) return
+        query = clean
+        submittedQuery = clean
+        keyboard?.hide()
+        scope.launch {
+            libraryRepository.addSearchQuery(clean)
+            isSearching = true
+            searchError = null
+            ytManager.search(clean, category.filter)
+                .onSuccess { res ->
+                    results = res.items
+                    continuation = res.continuation
+                }
+                .onFailure {
+                    searchError = it.message ?: "Pencarian gagal"
+                }
+            isSearching = false
+        }
+    }
+
+    LaunchedEffect(query) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            suggestions = null
+            if (submittedQuery.isNotEmpty()) {
+                submittedQuery = ""
+                results = emptyList()
+                continuation = null
+            }
+            return@LaunchedEffect
+        }
+        if (trimmed != submittedQuery) {
+            delay(300L)
+            ytManager.getSearchSuggestions(trimmed)
+                .onSuccess { suggestions = it }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(top = 12.dp)
+            .testTag("search_screen"),
+    ) {
+        Text(
+            text = "Cari Musik",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = colors.textPrimary,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+        )
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Judul lagu, artis, album, playlist...") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            query = ""
+                            submittedQuery = ""
+                            results = emptyList()
+                            suggestions = null
+                        },
+                    ) {
+                        Icon(Icons.Filled.Clear, contentDescription = "Hapus teks")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(22.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.divider,
+                focusedContainerColor = colors.surface,
+                unfocusedContainerColor = colors.surface,
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { executeSearch(query) }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 8.dp)
+                .testTag("search_input"),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SearchCategory.entries.forEach { cat ->
+                val selected = cat == selectedCategory
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        selectedCategory = cat
+                        if (submittedQuery.isNotBlank()) {
+                            executeSearch(submittedQuery, cat)
+                        }
+                    },
+                    label = { Text(cat.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = colors.accentSoft,
+                        selectedLabelColor = colors.accent,
+                    ),
+                    modifier = Modifier.testTag("search_filter_${cat.name.lowercase()}"),
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 6.dp, bottom = bottomContentPadding),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            when {
+                isSearching -> {
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(240.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            OrbiTuneLogoLoader(size = 64.dp, label = "Mencari \"$submittedQuery\"...")
+                        }
+                    }
+                }
+
+                submittedQuery.isBlank() && query.isNotBlank() && suggestions != null -> {
+                    val sug = suggestions!!
+                    items(sug.queries, key = { "sug_$it" }) { q ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { executeSearch(q) }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(text = q, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+                        }
+                    }
+                    items(sug.recommendedItems, key = { "rec_${it.id}" }) { item ->
+                        SearchYTItemRow(
+                            item = item,
+                            currentTrackId = currentTrackId,
+                            downloadedIds = downloadedIds,
+                            activeDownloads = activeDownloads,
+                            onPlayTrack = onPlayTrack,
+                            onPlayNext = onPlayNext,
+                            onAddToQueue = onAddToQueue,
+                            onDownload = onDownload,
+                            onDeleteDownload = onDeleteDownload,
+                            onAddToPlaylist = onAddToPlaylist,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist,
+                            onOpenPlaylist = onOpenPlaylist,
+                        )
+                    }
+                }
+
+                submittedQuery.isBlank() -> {
+                    if (searchHistory.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Riwayat Pencarian",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                )
+                                TextButton(onClick = { scope.launch { libraryRepository.clearSearchHistory() } }) {
+                                    Text("Hapus Semua", color = colors.accent)
+                                }
+                            }
+                        }
+                        items(searchHistory, key = { "hist_q_$it" }) { hq ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { executeSearch(hq) }
+                                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.History, contentDescription = null, tint = colors.textSecondary)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = hq,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { scope.launch { libraryRepository.deleteSearchQuery(hq) } },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Icon(Icons.Filled.Clear, contentDescription = "Hapus riwayat", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    } else {
+                        item {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(40.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Ketik judul lagu, artis, album, atau playlist untuk mencari di YouTube Music.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                searchError != null -> {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(text = searchError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = { executeSearch(submittedQuery) },
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                            ) {
+                                Text("Coba Lagi")
+                            }
+                        }
+                    }
+                }
+
+                results.isEmpty() -> {
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(40.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Tidak ada hasil untuk \"$submittedQuery\".",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textSecondary,
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    items(results, key = { "res_${it.type}_${it.id}" }) { item ->
+                        SearchYTItemRow(
+                            item = item,
+                            currentTrackId = currentTrackId,
+                            downloadedIds = downloadedIds,
+                            activeDownloads = activeDownloads,
+                            onPlayTrack = onPlayTrack,
+                            onPlayNext = onPlayNext,
+                            onAddToQueue = onAddToQueue,
+                            onDownload = onDownload,
+                            onDeleteDownload = onDeleteDownload,
+                            onAddToPlaylist = onAddToPlaylist,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist,
+                            onOpenPlaylist = onOpenPlaylist,
+                        )
+                    }
+
+                    if (!continuation.isNullOrBlank()) {
+                        item {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val token = continuation ?: return@OutlinedButton
+                                        if (isLoadingMore) return@OutlinedButton
+                                        isLoadingMore = true
+                                        scope.launch {
+                                            ytManager.searchContinuation(token)
+                                                .onSuccess { more ->
+                                                    val existing = results.mapTo(HashSet()) { it.id }
+                                                    results = results + more.items.filterNot { it.id in existing }
+                                                    continuation = more.continuation
+                                                }
+                                            isLoadingMore = false
+                                        }
+                                    },
+                                    enabled = !isLoadingMore,
+                                    shape = RoundedCornerShape(16.dp),
+                                ) {
+                                    Text(if (isLoadingMore) "Memuat..." else "Muat Lebih Banyak")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchYTItemRow(
+    item: YTItem,
+    currentTrackId: String?,
+    downloadedIds: Set<String>,
+    activeDownloads: Map<String, DownloadTaskState>,
+    onPlayTrack: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit,
+    onAddToQueue: (Track) -> Unit,
+    onDownload: (Track) -> Unit,
+    onDeleteDownload: (String) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+) {
+    val colors = LocalOrbiTuneColors.current
+    val track = item.toTrackOrNull()
+    if (track != null) {
+        TrackListRow(
+            track = track,
+            isCurrent = track.id == currentTrackId,
+            isDownloaded = track.id in downloadedIds,
+            downloadTask = activeDownloads[track.id],
+            onClick = { onPlayTrack(track) },
+            onPlayNext = { onPlayNext(track) },
+            onAddToQueue = { onAddToQueue(track) },
+            onDownload = { onDownload(track) },
+            onDeleteDownload = { onDeleteDownload(track.id) },
+            onAddToPlaylist = { onAddToPlaylist(track) },
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+    } else {
+        val subtitle = when (item) {
+            is AlbumItem -> "Album • ${item.artists?.joinToString(", ") { it.name }.orEmpty()}"
+            is ArtistItem -> "Artis • ${item.subscribers ?: ""}".trimEnd(' ', '•')
+            is PlaylistItem -> "Playlist • ${item.author?.name ?: item.songCountText ?: ""}".trimEnd(' ', '•')
+            else -> ""
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 3.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .clickable {
+                    when (item) {
+                        is AlbumItem -> onOpenAlbum(item.browseId)
+                        is ArtistItem -> onOpenArtist(item.id)
+                        is PlaylistItem -> onOpenPlaylist(item.id)
+                        else -> Unit
+                    }
+                },
+            color = colors.surface.copy(alpha = 0f),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(if (item is ArtistItem) CircleShape else RoundedCornerShape(14.dp))
+                        .background(colors.surfaceElevated)
+                        .border(0.6.dp, colors.divider, if (item is ArtistItem) CircleShape else RoundedCornerShape(14.dp)),
+                ) {
+                    AsyncImage(
+                        model = item.thumbnail,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}

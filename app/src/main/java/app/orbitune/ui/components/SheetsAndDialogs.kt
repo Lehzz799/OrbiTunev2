@@ -1,0 +1,456 @@
+package app.orbitune.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.orbitune.data.model.EqualizerState
+import app.orbitune.data.model.PlaylistUi
+import app.orbitune.data.model.SleepTimerState
+import app.orbitune.data.model.Track
+import app.orbitune.ui.theme.LocalOrbiTuneColors
+import coil.compose.AsyncImage
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueBottomSheet(
+    queue: List<Track>,
+    currentIndex: Int,
+    onJumpTo: (Int) -> Unit,
+    onMoveItem: (Int, Int) -> Unit,
+    onRemoveItem: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalOrbiTuneColors.current
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .padding(horizontal = 16.dp),
+        ) {
+            Text(
+                text = "Antrean Pemutaran (${queue.size})",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(queue, key = { idx, t -> "q_${idx}_${t.id}" }) { idx, track ->
+                    val isCurrent = idx == currentIndex
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onJumpTo(idx) },
+                        color = if (isCurrent) colors.accentSoft else colors.surfaceElevated,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(
+                                model = track.thumbnailUrl,
+                                contentDescription = track.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isCurrent) colors.accent else colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (idx > 0) {
+                                IconButton(onClick = { onMoveItem(idx, idx - 1) }, modifier = Modifier.size(38.dp)) {
+                                    Icon(Icons.Filled.ArrowUpward, contentDescription = "Naik", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (idx < queue.lastIndex) {
+                                IconButton(onClick = { onMoveItem(idx, idx + 1) }, modifier = Modifier.size(38.dp)) {
+                                    Icon(Icons.Filled.ArrowDownward, contentDescription = "Turun", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            IconButton(onClick = { onRemoveItem(idx) }, modifier = Modifier.size(38.dp)) {
+                                Icon(Icons.Filled.Close, contentDescription = "Hapus dari antrean", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EqualizerBottomSheet(
+    eqState: EqualizerState,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSetBandLevel: (Short, Short) -> Unit,
+    onApplyPreset: (Int) -> Unit,
+    onSetBassBoost: (Int) -> Unit,
+    onSetTrebleBoost: (Int) -> Unit,
+    onResetFlat: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalOrbiTuneColors.current
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .testTag("equalizer_sheet"),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Equalizer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onResetFlat) { Text("Reset", color = colors.accent) }
+                    Switch(checked = eqState.enabled, onCheckedChange = onToggleEnabled)
+                }
+            }
+
+            if (!eqState.isAvailable) {
+                Text(
+                    text = "Putar sebuah lagu terlebih dahulu untuk mengaktifkan mesin Equalizer audio.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(vertical = 20.dp),
+                )
+            } else {
+                if (eqState.presets.isNotEmpty()) {
+                    Text("Preset", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        eqState.presets.forEachIndexed { idx, name ->
+                            FilterChip(
+                                selected = eqState.currentPresetIndex == idx,
+                                onClick = { onApplyPreset(idx) },
+                                label = { Text(name) },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                Text("Bass Boost (${eqState.bassBoostStrength / 10}%)", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                Slider(
+                    value = eqState.bassBoostStrength.toFloat(),
+                    onValueChange = { onSetBassBoost(it.toInt()) },
+                    valueRange = 0f..1000f,
+                    colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent),
+                )
+
+                val minRange = eqState.bands.firstOrNull()?.minLevelMb?.toFloat() ?: -1500f
+                val maxRange = eqState.bands.firstOrNull()?.maxLevelMb?.toFloat() ?: 1500f
+                Text("Treble (${eqState.trebleBoostMb / 100} dB)", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                Slider(
+                    value = eqState.trebleBoostMb.toFloat().coerceIn(minRange, maxRange),
+                    onValueChange = { onSetTrebleBoost(it.toInt()) },
+                    valueRange = minRange..maxRange,
+                    colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent),
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Frekuensi Band", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                Spacer(modifier = Modifier.height(6.dp))
+                eqState.bands.forEach { band ->
+                    val freqText = if (band.centerFreqHz >= 1000) {
+                        "${band.centerFreqHz / 1000} kHz"
+                    } else {
+                        "${band.centerFreqHz} Hz"
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(freqText, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.width(64.dp))
+                        Slider(
+                            value = band.levelMb.toFloat(),
+                            onValueChange = { onSetBandLevel(band.index, it.toInt().toShort()) },
+                            valueRange = band.minLevelMb.toFloat()..band.maxLevelMb.toFloat(),
+                            colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "${band.levelMb / 100} dB",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textPrimary,
+                            modifier = Modifier.width(46.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SleepTimerBottomSheet(
+    state: SleepTimerState,
+    onStartTimer: (minutes: Int, finishCurrentSong: Boolean) -> Unit,
+    onCancelTimer: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalOrbiTuneColors.current
+    var finishSong by remember(state.finishCurrentSong) { mutableStateOf(state.finishCurrentSong) }
+    val presets = listOf(10, 15, 30, 45, 60, 90)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .testTag("sleep_timer_sheet"),
+        ) {
+            Text("Sleep Timer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            if (state.isActive) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val label = if (state.remainingMillis > 0L) {
+                    "Berhenti dalam ${formatMillis(state.remainingMillis)}"
+                } else {
+                    "Berhenti setelah lagu ini selesai"
+                }
+                Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.accent)
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Selesaikan lagu yang sedang diputar dulu", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                Switch(checked = finishSong, onCheckedChange = { finishSong = it })
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                presets.forEach { mins ->
+                    OutlinedButton(
+                        onClick = {
+                            onStartTimer(mins, finishSong)
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("$mins mnt")
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        onStartTimer(0, true)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Akhir Lagu Ini")
+                }
+                if (state.isActive) {
+                    OutlinedButton(
+                        onClick = {
+                            onCancelTimer()
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Matikan Timer")
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+fun AddToPlaylistDialog(
+    track: Track,
+    playlists: List<PlaylistUi>,
+    onSelectPlaylist: (Long) -> Unit,
+    onCreateNewPlaylist: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalOrbiTuneColors.current
+    var newName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = { Text("Tambahkan ke Playlist", color = colors.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(track.title, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                playlists.forEach { pl ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceElevated)
+                            .clickable {
+                                onSelectPlaylist(pl.id)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = colors.accent)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("${pl.name} (${pl.trackCount})", color = colors.textPrimary)
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    placeholder = { Text("Atau buat playlist baru...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            if (newName.isNotBlank()) {
+                Button(
+                    onClick = {
+                        onCreateNewPlaylist(newName.trim())
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Buat & Simpan")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Tutup") }
+        },
+    )
+}
+
+@Composable
+fun PlaylistNameDialog(
+    title: String,
+    initialValue: String = "",
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalOrbiTuneColors.current
+    var text by remember(initialValue) { mutableStateOf(initialValue) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = { Text(title, color = colors.textPrimary) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("Nama playlist") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (text.isNotBlank()) {
+                        onConfirm(text.trim())
+                        onDismiss()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal") }
+        },
+    )
+}

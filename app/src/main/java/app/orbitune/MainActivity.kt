@@ -1,0 +1,683 @@
+package app.orbitune
+
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import app.orbitune.data.model.AppThemeMode
+import app.orbitune.data.model.AudioQuality
+import app.orbitune.data.model.DynamicIslandConfig
+import app.orbitune.data.model.Track
+import app.orbitune.data.model.UserAccountState
+import app.orbitune.ui.components.AddToPlaylistDialog
+import app.orbitune.ui.components.DynamicIslandOverlay
+import app.orbitune.ui.components.EqualizerBottomSheet
+import app.orbitune.ui.components.FloatingHotbar
+import app.orbitune.ui.components.MainTab
+import app.orbitune.ui.components.MiniPlayerBar
+import app.orbitune.ui.components.PlaylistNameDialog
+import app.orbitune.ui.components.QueueBottomSheet
+import app.orbitune.ui.components.SleepTimerBottomSheet
+import app.orbitune.ui.screens.account.AccountScreen
+import app.orbitune.ui.screens.auth.YouTubeLoginScreen
+import app.orbitune.ui.screens.detail.AlbumDetailScreen
+import app.orbitune.ui.screens.detail.ArtistDetailScreen
+import app.orbitune.ui.screens.detail.BrowseDetailScreen
+import app.orbitune.ui.screens.detail.LocalPlaylistDetailScreen
+import app.orbitune.ui.screens.detail.PlaylistDetailScreen
+import app.orbitune.ui.screens.home.HomeScreen
+import app.orbitune.ui.screens.library.LibraryScreen
+import app.orbitune.ui.screens.onboarding.OnboardingScreen
+import app.orbitune.ui.screens.player.FullLyricsScreen
+import app.orbitune.ui.screens.player.NowPlayingScreen
+import app.orbitune.ui.screens.search.SearchScreen
+import app.orbitune.ui.theme.LocalOrbiTuneColors
+import app.orbitune.ui.theme.OrbiTuneTheme
+import app.orbitune.ui.theme.themeColorsFor
+import com.maxrave.kotlinytmusicscraper.YouTube
+import com.maxrave.kotlinytmusicscraper.models.AlbumItem
+import com.maxrave.kotlinytmusicscraper.models.ArtistItem
+import com.maxrave.kotlinytmusicscraper.models.BrowseEndpoint
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+
+@Serializable data object RouteHome
+@Serializable data object RouteSearch
+@Serializable data object RouteLibrary
+@Serializable data object RouteAccount
+@Serializable data class RouteAlbum(val browseId: String)
+@Serializable data class RouteArtist(val browseId: String)
+@Serializable data class RoutePlaylist(val playlistId: String)
+@Serializable data class RouteBrowse(val browseId: String, val params: String? = null)
+@Serializable data class RouteLocalPlaylist(val playlistId: Long)
+@Serializable data object RouteYouTubeLogin
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val app = application as OrbiTuneApp
+            val themeMode by app.prefs.themeMode.collectAsStateWithLifecycle(initialValue = AppThemeMode.WHITE)
+
+            LaunchedEffect(themeMode) {
+                val palette = themeColorsFor(themeMode)
+                val transparent = Color.Transparent.toArgb()
+                enableEdgeToEdge(
+                    statusBarStyle = if (palette.isLight) {
+                        SystemBarStyle.light(transparent, transparent)
+                    } else {
+                        SystemBarStyle.dark(transparent)
+                    },
+                    navigationBarStyle = if (palette.isLight) {
+                        SystemBarStyle.light(transparent, transparent)
+                    } else {
+                        SystemBarStyle.dark(transparent)
+                    },
+                )
+            }
+
+            OrbiTuneTheme(themeMode = themeMode) {
+                OrbiTuneRoot(app = app, themeMode = themeMode)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrbiTuneRoot(
+    app: OrbiTuneApp,
+    themeMode: AppThemeMode,
+) {
+    val colors = LocalOrbiTuneColors.current
+    val scope = rememberCoroutineScope()
+
+    val onboardingCompleted by app.prefs.onboardingCompleted.collectAsStateWithLifecycle(initialValue = null)
+    val audioQuality by app.prefs.audioQuality.collectAsStateWithLifecycle(initialValue = AudioQuality.HIGH)
+    val accountState by app.prefs.accountState.collectAsStateWithLifecycle(initialValue = UserAccountState())
+    val dynamicIslandConfig by app.prefs.dynamicIslandConfig.collectAsStateWithLifecycle(initialValue = DynamicIslandConfig())
+
+    val playerState by app.playbackManager.playerState.collectAsStateWithLifecycle()
+    val lyricsState by app.playbackManager.lyricsState.collectAsStateWithLifecycle()
+    val sleepTimerState by app.playbackManager.sleepTimerState.collectAsStateWithLifecycle()
+    val downloads by app.playbackManager.downloads.collectAsStateWithLifecycle()
+    val activeDownloads by app.playbackManager.activeDownloads.collectAsStateWithLifecycle()
+    val spectrumBands by app.spectrumAudioProcessor.spectrumFlow.collectAsStateWithLifecycle()
+    val eqState by app.audioEffects.state.collectAsStateWithLifecycle()
+
+    val favorites by app.libraryRepository.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
+    val history by app.libraryRepository.history.collectAsStateWithLifecycle(initialValue = emptyList())
+    val playlists by app.libraryRepository.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
+    val searchHistory by app.libraryRepository.searchHistory.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val downloadedIds = remember(downloads) { downloads.mapTo(HashSet()) { it.videoId } }
+    val favoriteIds = remember(favorites) { favorites.mapTo(HashSet()) { it.id } }
+
+    var showOnboardingLoginWebView by rememberSaveable { mutableStateOf(false) }
+
+    when {
+        onboardingCompleted == null -> {
+            Box(modifier = Modifier.fillMaxSize().background(colors.background))
+            return
+        }
+        onboardingCompleted == false && showOnboardingLoginWebView -> {
+            YouTubeLoginScreen(
+                ytManager = app.ytManager,
+                prefs = app.prefs,
+                onLoginSuccess = {
+                    scope.launch { app.prefs.setOnboardingCompleted(true) }
+                    showOnboardingLoginWebView = false
+                },
+                onCancel = { showOnboardingLoginWebView = false },
+            )
+            return
+        }
+        onboardingCompleted == false -> {
+            OnboardingScreen(
+                onContinueAsGuest = {
+                    scope.launch { app.prefs.setOnboardingCompleted(true) }
+                },
+                onLoginWithYouTubeMusic = {
+                    showOnboardingLoginWebView = true
+                },
+            )
+            return
+        }
+    }
+
+    val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route.orEmpty()
+
+    var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var showFullLyrics by rememberSaveable { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var renamePlaylistTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
+
+    val selectedTab = when {
+        currentRoute.contains("RouteSearch") -> MainTab.SEARCH
+        currentRoute.contains("RouteLibrary") || currentRoute.contains("RouteLocalPlaylist") -> MainTab.LIBRARY
+        currentRoute.contains("RouteAccount") -> MainTab.ACCOUNT
+        else -> MainTab.HOME
+    }
+
+    val hideBottomChrome = currentRoute.contains("RouteYouTubeLogin")
+    val hasMiniPlayer = playerState.currentTrack != null
+    val bottomContentPadding = if (hasMiniPlayer) 184.dp else 108.dp
+
+    fun navigateToTab(tab: MainTab) {
+        val dest: Any = when (tab) {
+            MainTab.HOME -> RouteHome
+            MainTab.SEARCH -> RouteSearch
+            MainTab.LIBRARY -> RouteLibrary
+            MainTab.ACCOUNT -> RouteAccount
+        }
+        navController.navigate(dest) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun openArtistForTrack(track: Track) {
+        val directId = track.artistId
+        if (!directId.isNullOrBlank()) {
+            showNowPlaying = false
+            navController.navigate(RouteArtist(directId))
+            return
+        }
+        scope.launch {
+            val found = app.ytManager.search(track.artist, YouTube.SearchFilter.FILTER_ARTIST)
+                .getOrNull()?.items?.firstOrNull() as? ArtistItem
+            if (found != null) {
+                showNowPlaying = false
+                navController.navigate(RouteArtist(found.id))
+            } else {
+                Toast.makeText(app, "Halaman artis tidak ditemukan", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun openAlbumForTrack(track: Track) {
+        val directId = track.albumId
+        if (!directId.isNullOrBlank()) {
+            showNowPlaying = false
+            navController.navigate(RouteAlbum(directId))
+            return
+        }
+        val query = track.album?.takeIf { it.isNotBlank() } ?: track.title
+        scope.launch {
+            val found = app.ytManager.search(query, YouTube.SearchFilter.FILTER_ALBUM)
+                .getOrNull()?.items?.firstOrNull() as? AlbumItem
+            if (found != null) {
+                showNowPlaying = false
+                navController.navigate(RouteAlbum(found.browseId))
+            } else {
+                Toast.makeText(app, "Album tidak ditemukan", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun toggleFavoriteTrack(track: Track) {
+        scope.launch {
+            val likedNow = app.libraryRepository.toggleFavorite(track)
+            if (!track.isLocal && accountState.isLoggedIn) {
+                app.ytManager.setLiked(track.id, likedNow)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            val topIslandReserve = if (!hideBottomChrome && dynamicIslandConfig.enabled && playerState.currentTrack != null) {
+                38.dp
+            } else {
+                0.dp
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(
+                        if (!hideBottomChrome && !currentRoute.contains("RouteAlbum") &&
+                            !currentRoute.contains("RouteArtist") &&
+                            !currentRoute.contains("RoutePlaylist") &&
+                            !currentRoute.contains("RouteBrowse") &&
+                            !currentRoute.contains("RouteLocalPlaylist")
+                        ) {
+                            Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (topIslandReserve > 0.dp) {
+                        Spacer(modifier = Modifier.height(topIslandReserve))
+                    }
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = RouteHome,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        composable<RouteHome> {
+                            HomeScreen(
+                                ytManager = app.ytManager,
+                                recentHistory = history,
+                                bottomContentPadding = bottomContentPadding,
+                                onPlayTrack = { app.playbackManager.playTrack(it) },
+                                onPlayQueue = { tracks, idx -> app.playbackManager.playQueue(tracks, idx) },
+                                onOpenAlbum = { navController.navigate(RouteAlbum(it)) },
+                                onOpenArtist = { navController.navigate(RouteArtist(it)) },
+                                onOpenPlaylist = { navController.navigate(RoutePlaylist(it)) },
+                                onOpenBrowse = { ep -> navController.navigate(RouteBrowse(ep.browseId, ep.params)) },
+                            )
+                        }
+
+                        composable<RouteSearch> {
+                            SearchScreen(
+                                ytManager = app.ytManager,
+                                libraryRepository = app.libraryRepository,
+                                searchHistory = searchHistory,
+                                currentTrackId = playerState.currentTrack?.id,
+                                downloadedIds = downloadedIds,
+                                activeDownloads = activeDownloads,
+                                bottomContentPadding = bottomContentPadding,
+                                onPlayTrack = { app.playbackManager.playTrack(it) },
+                                onPlayNext = { app.playbackManager.playNext(it) },
+                                onAddToQueue = { app.playbackManager.addToQueue(it) },
+                                onDownload = { app.playbackManager.downloadTrack(it) },
+                                onDeleteDownload = { app.playbackManager.deleteDownload(it) },
+                                onAddToPlaylist = { playlistTargetTrack = it },
+                                onOpenAlbum = { navController.navigate(RouteAlbum(it)) },
+                                onOpenArtist = { navController.navigate(RouteArtist(it)) },
+                                onOpenPlaylist = { navController.navigate(RoutePlaylist(it)) },
+                            )
+                        }
+
+                        composable<RouteLibrary> {
+                            LibraryScreen(
+                                ytManager = app.ytManager,
+                                localAudioRepository = app.localAudioRepository,
+                                musicDownloader = app.musicDownloader,
+                                accountState = accountState,
+                                favorites = favorites,
+                                history = history,
+                                playlists = playlists,
+                                downloads = downloads,
+                                activeDownloads = activeDownloads,
+                                currentTrackId = playerState.currentTrack?.id,
+                                bottomContentPadding = bottomContentPadding,
+                                onPlayQueue = { tracks, idx -> app.playbackManager.playQueue(tracks, idx) },
+                                onPlayNext = { app.playbackManager.playNext(it) },
+                                onAddToQueue = { app.playbackManager.addToQueue(it) },
+                                onDownload = { app.playbackManager.downloadTrack(it) },
+                                onCancelDownload = { app.playbackManager.cancelDownload(it) },
+                                onDeleteDownload = { app.playbackManager.deleteDownload(it) },
+                                onAddToPlaylist = { playlistTargetTrack = it },
+                                onCreatePlaylist = { showCreatePlaylistDialog = true },
+                                onDeletePlaylist = { id -> scope.launch { app.libraryRepository.deletePlaylist(id) } },
+                                onOpenLocalPlaylist = { id -> navController.navigate(RouteLocalPlaylist(id)) },
+                                onOpenYtPlaylist = { id -> navController.navigate(RoutePlaylist(id)) },
+                                onClearHistory = { scope.launch { app.libraryRepository.clearHistory() } },
+                                onOpenArtist = { navController.navigate(RouteArtist(it)) },
+                                onOpenAlbum = { navController.navigate(RouteAlbum(it)) },
+                            )
+                        }
+
+                        composable<RouteAccount> {
+                            AccountScreen(
+                                prefs = app.prefs,
+                                backupManager = app.backupManager,
+                                accountState = accountState,
+                                themeMode = themeMode,
+                                audioQuality = audioQuality,
+                                dynamicIslandConfig = dynamicIslandConfig,
+                                sleepTimerState = sleepTimerState,
+                                bottomContentPadding = bottomContentPadding,
+                                onOpenYouTubeLogin = { navController.navigate(RouteYouTubeLogin) },
+                                onOpenEqualizer = { showEqualizerSheet = true },
+                                onOpenSleepTimer = { showSleepTimerSheet = true },
+                            )
+                        }
+
+                        composable<RouteAlbum> { entry ->
+                            val route = entry.toRoute<RouteAlbum>()
+                            AlbumDetailScreen(
+                                browseId = route.browseId,
+                                ytManager = app.ytManager,
+                                currentTrackId = playerState.currentTrack?.id,
+                                downloadedIds = downloadedIds,
+                                activeDownloads = activeDownloads,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { navController.popBackStack() },
+                                onPlayQueue = { tracks, idx -> app.playbackManager.playQueue(tracks, idx) },
+                                onPlayNext = { app.playbackManager.playNext(it) },
+                                onAddToQueue = { app.playbackManager.addToQueue(it) },
+                                onDownload = { app.playbackManager.downloadTrack(it) },
+                                onDeleteDownload = { app.playbackManager.deleteDownload(it) },
+                                onAddToPlaylist = { playlistTargetTrack = it },
+                                onOpenAlbum = { navController.navigate(RouteAlbum(it)) },
+                                onOpenArtist = { navController.navigate(RouteArtist(it)) },
+                            )
+                        }
+
+                        composable<RouteArtist> { entry ->
+                            val route = entry.toRoute<RouteArtist>()
+                            ArtistDetailScreen(
+                                browseId = route.browseId,
+                                ytManager = app.ytManager,
+                                accountState = accountState,
+                                currentTrackId = playerState.currentTrack?.id,
+                                downloadedIds = downloadedIds,
+                                activeDownloads = activeDownloads,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { navController.popBackStack() },
+                                onPlayQueue = { tracks, idx -> app.playbackManager.playQueue(tracks, idx) },
+                                onPlayNext = { app.playbackManager.playNext(it) },
+                                onAddToQueue = { app.playbackManager.addToQueue(it) },
+                                onDownload = { app.playbackManager.downloadTrack(it) },
+                                onDeleteDownload = { app.playbackManager.deleteDownload(it) },
+                                onAddToPlaylist = { playlistTargetTrack = it },
+                                onOpenAlbum = { navController.navigate(RouteAlbum(it)) },
+                                onOpenArtist = { navController.navigate(RouteArtist(it)) },
+                                onOpenPlaylist = { navController.navigate(RoutePlaylist(it)) },
+                                onOpenBrowse = { ep -> navController.navigate(RouteBrowse(ep.browseId, ep.params)) },
+                            )
+                        }
+
+                        composable<RoutePlaylist> { entry ->
+                            val route = entry.toRoute<RoutePlaylist>()
+                            PlaylistDetailScreen(
+                                playlistId = route.playlistId,
+                                ytManager = app.ytManager,
+                                currentTrackId = playerState.currentTrack?.id,
+                                downloadedIds = downloadedIds,
+                                activeDownloads = activeDownloads,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { navController.popBackStack() },
+                                onPlayQueue = { tracks, idx -> app.playbackManager.playQueue(tracks, idx) },
+                                onPlayNext = { app.playbackManager.playNext(it) },
+                                onAddToQueue = { app.playbackManager.addToQueue(it) },
+                                onDownload = { app.playbackManager.downloadTrack(it) },
+                                onDeleteDownload = { app.playbackManager.deleteDownload(it) },
+                                onAddToPlaylist = { playlistTargetTrack = it },
+                                onOpenAlbum = { navController.navigate(RouteAlbum(it)) },
+                                onOpenArtist = { navController.navigate(RouteArtist(it)) },
+                            )
+                        }
+
+                        composable<RouteBrowse> { entry ->
+                            val route = entry.toRoute<RouteBrowse>()
+                            BrowseDetailScreen(
+                                endpoint = BrowseEndpoint(browseId = route.browseId, params = route.params),
+                                ytManager = app.ytManager,
+                                currentTrackId = playerState.currentTrack?.id,
+                                downloadedIds = downloadedIds,
+                                activeDownloads = activeDownloads,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { navController.popBackStack() },
+                                onPlayQueue = { tracks, idx -> app.playbackManager.playQueue(tracks, idx) },
+                                onPlayNext = { app.playbackManager.playNext(it) },
+                                onAddToQueue = { app.playbackManager.addToQueue(it) },
+                                onDownload = { app.playbackManager.downloadTrack(it) },
+                                onDeleteDownload = { app.playbackManager.deleteDownload(it) },
+                                onAddToPlaylist = { playlistTargetTrack = it },
+                                onOpenAlbum = { navController.navigate(RouteAlbum(it)) },
+                                onOpenArtist = { navController.navigate(RouteArtist(it)) },
+                                onOpenPlaylist = { navController.navigate(RoutePlaylist(it)) },
+                                onOpenBrowse = { ep -> navController.navigate(RouteBrowse(ep.browseId, ep.params)) },
+                            )
+                        }
+
+                        composable<RouteLocalPlaylist> { entry ->
+                            val route = entry.toRoute<RouteLocalPlaylist>()
+                            LocalPlaylistDetailScreen(
+                                playlistId = route.playlistId,
+                                libraryRepository = app.libraryRepository,
+                                currentTrackId = playerState.currentTrack?.id,
+                                downloadedIds = downloadedIds,
+                                activeDownloads = activeDownloads,
+                                bottomContentPadding = bottomContentPadding,
+                                onBack = { navController.popBackStack() },
+                                onPlayQueue = { tracks, idx -> app.playbackManager.playQueue(tracks, idx) },
+                                onPlayNext = { app.playbackManager.playNext(it) },
+                                onAddToQueue = { app.playbackManager.addToQueue(it) },
+                                onDownload = { app.playbackManager.downloadTrack(it) },
+                                onDeleteDownload = { app.playbackManager.deleteDownload(it) },
+                                onRequestRename = { id, cur -> renamePlaylistTarget = id to cur },
+                                onOpenArtist = { navController.navigate(RouteArtist(it)) },
+                                onOpenAlbum = { navController.navigate(RouteAlbum(it)) },
+                            )
+                        }
+
+                        composable<RouteYouTubeLogin> {
+                            YouTubeLoginScreen(
+                                ytManager = app.ytManager,
+                                prefs = app.prefs,
+                                onLoginSuccess = { navController.popBackStack() },
+                                onCancel = { navController.popBackStack() },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Floating Mini Player + iOS 26 Hotbar
+        if (!hideBottomChrome && !showNowPlaying && !showFullLyrics) {
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                playerState.currentTrack?.let { current ->
+                    MiniPlayerBar(
+                        track = current,
+                        isPlaying = playerState.isPlaying,
+                        isBuffering = playerState.isBuffering,
+                        positionMs = playerState.positionMs,
+                        durationMs = playerState.durationMs,
+                        onTogglePlayPause = { app.playbackManager.togglePlayPause() },
+                        onOpenNowPlaying = { showNowPlaying = true },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                FloatingHotbar(
+                    selectedTab = selectedTab,
+                    onSelectTab = ::navigateToTab,
+                )
+            }
+        }
+
+        // Top Floating Dynamic Island Overlay
+        if (!hideBottomChrome && !showNowPlaying && !showFullLyrics) {
+            DynamicIslandOverlay(
+                config = dynamicIslandConfig,
+                playerState = playerState,
+                lyricsState = lyricsState,
+                spectrumBands = spectrumBands,
+                onTogglePlayPause = { app.playbackManager.togglePlayPause() },
+                onSkipNext = { app.playbackManager.skipNext() },
+                onSkipPrevious = { app.playbackManager.skipPrevious() },
+                onSeekTo = { app.playbackManager.seekTo(it) },
+                onOpenNowPlaying = { showNowPlaying = true },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
+
+        // Now Playing Full Screen Overlay
+        AnimatedVisibility(
+            visible = showNowPlaying && playerState.currentTrack != null,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it },
+        ) {
+            val currentId = playerState.currentTrack?.id
+            NowPlayingScreen(
+                playerState = playerState,
+                lyricsState = lyricsState,
+                isFavorite = currentId != null && currentId in favoriteIds,
+                isDownloaded = currentId != null && currentId in downloadedIds,
+                onClose = { showNowPlaying = false },
+                onTogglePlayPause = { app.playbackManager.togglePlayPause() },
+                onSkipNext = { app.playbackManager.skipNext() },
+                onSkipPrevious = { app.playbackManager.skipPrevious() },
+                onSeekTo = { app.playbackManager.seekTo(it) },
+                onToggleShuffle = { app.playbackManager.toggleShuffle() },
+                onCycleRepeat = { app.playbackManager.cycleRepeat() },
+                onToggleFavorite = ::toggleFavoriteTrack,
+                onOpenFullLyrics = { showFullLyrics = true },
+                onOpenQueue = { showQueueSheet = true },
+                onDownloadTrack = { app.playbackManager.downloadTrack(it) },
+                onDeleteDownload = { app.playbackManager.deleteDownload(it) },
+                onAddToPlaylist = { playlistTargetTrack = it },
+                onPlayNext = {
+                    app.playbackManager.playNext(it)
+                    Toast.makeText(app, "Ditambahkan untuk diputar berikutnya", Toast.LENGTH_SHORT).show()
+                },
+                onViewArtist = ::openArtistForTrack,
+                onViewAlbum = ::openAlbumForTrack,
+                onOpenSleepTimer = { showSleepTimerSheet = true },
+                onOpenEqualizer = { showEqualizerSheet = true },
+            )
+        }
+
+        // Full Synced Lyrics Overlay
+        AnimatedVisibility(
+            visible = showFullLyrics && playerState.currentTrack != null,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it },
+        ) {
+            FullLyricsScreen(
+                playerState = playerState,
+                lyricsState = lyricsState,
+                onSeekTo = { app.playbackManager.seekTo(it) },
+                onClose = { showFullLyrics = false },
+            )
+        }
+    }
+
+    // Bottom Sheets & Dialogs
+    if (showQueueSheet) {
+        QueueBottomSheet(
+            queue = playerState.queue,
+            currentIndex = playerState.currentIndex,
+            onJumpTo = { app.playbackManager.jumpToQueueIndex(it) },
+            onMoveItem = { from, to -> app.playbackManager.moveQueueItem(from, to) },
+            onRemoveItem = { app.playbackManager.removeQueueItem(it) },
+            onDismiss = { showQueueSheet = false },
+        )
+    }
+
+    if (showEqualizerSheet) {
+        EqualizerBottomSheet(
+            eqState = eqState,
+            onToggleEnabled = { app.audioEffects.setEnabled(it) },
+            onSetBandLevel = { b, lvl -> app.audioEffects.setBandLevel(b, lvl) },
+            onApplyPreset = { app.audioEffects.applyPreset(it) },
+            onSetBassBoost = { app.audioEffects.setBassBoost(it) },
+            onSetTrebleBoost = { app.audioEffects.setTrebleBoost(it) },
+            onResetFlat = { app.audioEffects.resetFlat() },
+            onDismiss = { showEqualizerSheet = false },
+        )
+    }
+
+    if (showSleepTimerSheet) {
+        SleepTimerBottomSheet(
+            state = sleepTimerState,
+            onStartTimer = { mins, finish -> app.playbackManager.startSleepTimer(mins, finish) },
+            onCancelTimer = { app.playbackManager.cancelSleepTimer() },
+            onDismiss = { showSleepTimerSheet = false },
+        )
+    }
+
+    playlistTargetTrack?.let { target ->
+        AddToPlaylistDialog(
+            track = target,
+            playlists = playlists,
+            onSelectPlaylist = { plId ->
+                scope.launch {
+                    app.libraryRepository.addTrackToPlaylist(plId, target)
+                    Toast.makeText(app, "Disimpan ke playlist", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onCreateNewPlaylist = { name ->
+                scope.launch {
+                    val newId = app.libraryRepository.createPlaylist(name)
+                    app.libraryRepository.addTrackToPlaylist(newId, target)
+                    Toast.makeText(app, "Disimpan ke \"$name\"", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { playlistTargetTrack = null },
+        )
+    }
+
+    if (showCreatePlaylistDialog) {
+        PlaylistNameDialog(
+            title = "Buat Playlist Baru",
+            confirmLabel = "Buat",
+            onConfirm = { name ->
+                scope.launch { app.libraryRepository.createPlaylist(name) }
+            },
+            onDismiss = { showCreatePlaylistDialog = false },
+        )
+    }
+
+    renamePlaylistTarget?.let { (plId, currentName) ->
+        PlaylistNameDialog(
+            title = "Ubah Nama Playlist",
+            initialValue = currentName,
+            confirmLabel = "Simpan",
+            onConfirm = { newName ->
+                scope.launch { app.libraryRepository.renamePlaylist(plId, newName) }
+            },
+            onDismiss = { renamePlaylistTarget = null },
+        )
+    }
+}

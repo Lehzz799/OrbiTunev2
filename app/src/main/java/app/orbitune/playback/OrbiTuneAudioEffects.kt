@@ -1,0 +1,188 @@
+package app.orbitune.playback
+
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import app.orbitune.data.model.EqBandUi
+import app.orbitune.data.model.EqualizerState
+import app.orbitune.data.prefs.OrbiTunePreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+class OrbiTuneAudioEffects(
+    private val prefs: OrbiTunePreferences,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var equalizer: Equalizer? = null
+    private var bassBoost: BassBoost? = null
+    private var currentSessionId: Int = 0
+
+    private val _state = MutableStateFlow(EqualizerState())
+    val state: StateFlow<EqualizerState> = _state.asStateFlow()
+
+    fun attachToSession(audioSessionId: Int) {
+        if (audioSessionId <= 0 || audioSessionId == currentSessionId) return
+        release()
+        currentSessionId = audioSessionId
+
+        scope.launch {
+            val saved = prefs.eqSavedSettings.first()
+            initEffects(
+                sessionId = audioSessionId,
+                savedEnabled = saved.first,
+                savedBass = saved.second,
+                savedBands = saved.third,
+            )
+        }
+    }
+
+    private fun initEffects(
+        sessionId: Int,
+        savedEnabled: Boolean,
+        savedBass: Int,
+        savedBands: List<Short>,
+    ) {
+        runCatching {
+            val eq = Equalizer(0, sessionId).apply { enabled = savedEnabled }
+            val bb = runCatching {
+                BassBoost(0, sessionId).apply {
+                    enabled = savedEnabled
+                    if (strengthSupported) {
+                        setStrength(savedBass.coerceIn(0, 1000).toShort())
+                    }
+                }
+            }.getOrNull()
+
+            equalizer = eq
+            bassBoost = bb
+
+            val range = eq.bandLevelRange
+            val minMb = range.getOrNull(0) ?: -1500
+            val maxMb = range.getOrNull(1) ?: 1500
+            val numBands = eq.numberOfBands.toInt()
+            for (i in 0 until numBands) {
+                val target = savedBands.getOrNull(i)?.coerceIn(minMb, maxMb)
+                if (target != null) {
+                    eq.setBandLevel(i.toShort(), target)
+                }
+            }
+            refreshState(enabled = savedEnabled, bass = savedBass, presetIdx = -1)
+        }.onFailure {
+            _state.value = EqualizerState(isAvailable = false)
+        }
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        equalizer?.enabled = enabled
+        bassBoost?.enabled = enabled
+        refreshState(enabled = enabled, bass = _state.value.bassBoostStrength, presetIdx = _state.value.currentPresetIndex)
+        persist()
+    }
+
+    fun setBandLevel(bandIndex: Short, levelMb: Short) {
+        val eq = equalizer ?: return
+        val range = eq.bandLevelRange
+        val minMb = range.getOrNull(0) ?: -1500
+        val maxMb = range.getOrNull(1) ?: 1500
+        val clamped = levelMb.coerceIn(minMb, maxMb)
+        runCatching { eq.setBandLevel(bandIndex, clamped) }
+        refreshState(enabled = _state.value.enabled, bass = _state.value.bassBoostStrength, presetIdx = -1)
+        persist()
+    }
+
+    fun applyPreset(presetIndex: Int) {
+        val eq = equalizer ?: return
+        if (presetIndex < 0 || presetIndex >= eq.numberOfPresets) return
+        runCatching { eq.usePreset(presetIndex.toShort()) }
+        refreshState(enabled = true, bass = _state.value.bassBoostStrength, presetIdx = presetIndex)
+        eq.enabled = true
+        bassBoost?.enabled = true
+        persist()
+    }
+
+    fun setBassBoost(strength: Int) {
+        val clamped = strength.coerceIn(0, 1000)
+        runCatching {
+            bassBoost?.let {
+                if (it.strengthSupported) it.setStrength(clamped.toShort())
+            }
+        }
+        refreshState(enabled = _state.value.enabled, bass = clamped, presetIdx = _state.value.currentPresetIndex)
+        persist()
+    }
+
+    fun setTrebleBoost(levelMb: Int) {
+        val eq = equalizer ?: return
+        val numBands = eq.numberOfBands.toInt()
+        if (numBands == 0) return
+        val lastBand = (numBands - 1).toShort()
+        setBandLevel(lastBand, levelMb.toShort())
+    }
+
+    fun resetFlat() {
+        val eq = equalizer ?: return
+        for (i in 0 until eq.numberOfBands.toInt()) {
+            runCatching { eq.setBandLevel(i.toShort(), 0) }
+        }
+        runCatching {
+            bassBoost?.let { if (it.strengthSupported) it.setStrength(0) }
+        }
+        refreshState(enabled = _state.value.enabled, bass = 0, presetIdx = -1)
+        persist()
+    }
+
+    private fun refreshState(enabled: Boolean, bass: Int, presetIdx: Int) {
+        val eq = equalizer ?: return
+        val range = eq.bandLevelRange
+        val minMb = range.getOrNull(0) ?: -1500
+        val maxMb = range.getOrNull(1) ?: 1500
+        val bands = (0 until eq.numberOfBands.toInt()).map { idx ->
+            val shortIdx = idx.toShort()
+            EqBandUi(
+                index = shortIdx,
+                centerFreqHz = eq.getCenterFreq(shortIdx) / 1000,
+                minLevelMb = minMb,
+                maxLevelMb = maxMb,
+                levelMb = eq.getBandLevel(shortIdx),
+            )
+        }
+        val presets = (0 until eq.numberOfPresets.toInt()).map { idx ->
+            eq.getPresetName(idx.toShort())
+        }
+        val trebleMb = bands.lastOrNull()?.levelMb?.toInt() ?: 0
+        _state.value = EqualizerState(
+            enabled = enabled,
+            isAvailable = true,
+            bands = bands,
+            presets = presets,
+            currentPresetIndex = presetIdx,
+            bassBoostStrength = bass,
+            trebleBoostMb = trebleMb,
+        )
+    }
+
+    private fun persist() {
+        val st = _state.value
+        scope.launch {
+            prefs.saveEqualizer(
+                enabled = st.enabled,
+                bassStrength = st.bassBoostStrength,
+                bandLevels = st.bands.map { it.levelMb },
+            )
+        }
+    }
+
+    fun release() {
+        runCatching { equalizer?.release() }
+        runCatching { bassBoost?.release() }
+        equalizer = null
+        bassBoost = null
+        currentSessionId = 0
+    }
+}

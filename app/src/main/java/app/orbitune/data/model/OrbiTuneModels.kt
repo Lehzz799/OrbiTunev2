@@ -1,0 +1,206 @@
+package app.orbitune.data.model
+
+import com.lehzz.lyrics.LyricsFormat
+import com.maxrave.kotlinytmusicscraper.models.AlbumItem
+import com.maxrave.kotlinytmusicscraper.models.ArtistItem
+import com.maxrave.kotlinytmusicscraper.models.PlaylistItem
+import com.maxrave.kotlinytmusicscraper.models.SongItem
+import com.maxrave.kotlinytmusicscraper.models.VideoItem
+import com.maxrave.kotlinytmusicscraper.models.YTItem
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val artistId: String? = null,
+    val album: String? = null,
+    val albumId: String? = null,
+    val durationSec: Int = 0,
+    val thumbnailUrl: String = "",
+    val isLocal: Boolean = false,
+    val localUri: String? = null,
+) {
+    val shareLink: String
+        get() = if (isLocal) title else "https://music.youtube.com/watch?v=$id"
+}
+
+fun SongItem.toTrack(): Track =
+    Track(
+        id = id,
+        title = title,
+        artist = artists.joinToString(", ") { it.name }.ifBlank { "Unknown Artist" },
+        artistId = artists.firstOrNull { !it.id.isNullOrBlank() }?.id,
+        album = album?.name,
+        albumId = album?.id?.takeIf { it.isNotBlank() },
+        durationSec = duration ?: 0,
+        thumbnailUrl = thumbnail,
+    )
+
+fun VideoItem.toTrack(): Track =
+    Track(
+        id = id,
+        title = title,
+        artist = artists.joinToString(", ") { it.name }.ifBlank { "Unknown Artist" },
+        artistId = artists.firstOrNull { !it.id.isNullOrBlank() }?.id,
+        album = album?.name,
+        albumId = album?.id?.takeIf { it.isNotBlank() },
+        durationSec = duration ?: 0,
+        thumbnailUrl = thumbnail,
+    )
+
+fun YTItem.toTrackOrNull(): Track? =
+    when (this) {
+        is SongItem -> toTrack()
+        is VideoItem -> toTrack()
+        else -> null
+    }
+
+enum class AppThemeMode(val label: String, val subtitle: String) {
+    WHITE("White", "Terang bersih ala iOS 26"),
+    CHARCOAL("Hitam Abu", "Hitam keabu-abuan lembut"),
+    DARK_ORIGINAL("Hitam Original", "Gelap klasik kontras seimbang"),
+    AMOLED("Hitam AMOLED", "Hitam pekat hemat layar OLED"),
+}
+
+enum class AudioQuality(val label: String, val description: String) {
+    LOW("Rendah (~64 kbps)", "Hemat kuota, loading cepat"),
+    MEDIUM("Sedang (~128 kbps)", "Seimbang untuk streaming harian"),
+    HIGH("Tinggi (Maksimal)", "Kualitas audio terbaik yang tersedia"),
+}
+
+enum class DynamicIslandStyle(val label: String) {
+    IOS_CLASSIC("iOS Klasik"),
+    GRADIENT_DUO("Gradien 2 Warna"),
+    LIQUID_GLASS("Liquid Glass"),
+    VINYL_NEON("Vinyl Neon"),
+}
+
+@Serializable
+data class DynamicIslandConfig(
+    val enabled: Boolean = true,
+    val style: DynamicIslandStyle = DynamicIslandStyle.LIQUID_GLASS,
+    val scale: Float = 1.0f,
+    val fontColorArgb: Long = 0xFFFFFFFFL,
+    val accentColorArgb: Long = 0xFF5A9DF8L,
+    val accentSecondaryArgb: Long = 0xFF9AC5FFL,
+    val showMiniLyrics: Boolean = true,
+    val showVinylDisc: Boolean = true,
+    val showSpectrum: Boolean = true,
+)
+
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE,
+}
+
+data class HomeShelf(
+    val title: String,
+    val items: List<YTItem>,
+)
+
+data class ChartSummary(
+    val id: String,
+    val name: String,
+    val country: String,
+    val description: String,
+    val playlistId: String,
+)
+
+data class HomeFeed(
+    val mixedForYou: List<HomeShelf> = emptyList(),
+    val newReleases: List<AlbumItem> = emptyList(),
+    val newMusicVideos: List<VideoItem> = emptyList(),
+    val charts: List<ChartSummary> = emptyList(),
+    val moodCategories: List<com.maxrave.kotlinytmusicscraper.pages.MoodAndGenres> = emptyList(),
+    val error: String? = null,
+)
+
+data class LyricLineUi(
+    val startMs: Long,
+    val text: String,
+    val words: List<LyricsFormat.WordTiming> = emptyList(),
+)
+
+data class LyricsState(
+    val trackId: String? = null,
+    val isLoading: Boolean = false,
+    val lines: List<LyricLineUi> = emptyList(),
+    val hasWordTimings: Boolean = false,
+    val plainFallback: String? = null,
+    val activeLineIndex: Int = -1,
+    val activeWordIndex: Int = -1,
+)
+
+data class SleepTimerState(
+    val isActive: Boolean = false,
+    val remainingMillis: Long = 0L,
+    val finishCurrentSong: Boolean = false,
+)
+
+data class EqBandUi(
+    val index: Short,
+    val centerFreqHz: Int,
+    val minLevelMb: Short,
+    val maxLevelMb: Short,
+    val levelMb: Short,
+)
+
+data class EqualizerState(
+    val enabled: Boolean = false,
+    val isAvailable: Boolean = false,
+    val bands: List<EqBandUi> = emptyList(),
+    val presets: List<String> = emptyList(),
+    val currentPresetIndex: Int = -1,
+    val bassBoostStrength: Int = 0, // 0..1000
+    val trebleBoostMb: Int = 0,
+)
+
+data class UserAccountState(
+    val isLoggedIn: Boolean = false,
+    val name: String = "Tamu",
+    val email: String = "Mode Tamu Aktif",
+    val avatarUrl: String? = null,
+)
+
+data class DownloadTaskState(
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val progress: Float, // 0f..1f or -1f indeterminate
+    val isFailed: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+data class PlaylistUi(
+    val id: Long,
+    val name: String,
+    val createdAt: Long,
+    val trackCount: Int,
+    val coverUrl: String?,
+)
+
+@Serializable
+data class BackupPlaylist(
+    val name: String,
+    val createdAt: Long,
+    val tracks: List<Track>,
+)
+
+@Serializable
+data class OrbiTuneBackup(
+    val version: Int = 1,
+    val exportedAt: Long = System.currentTimeMillis(),
+    val favorites: List<Track> = emptyList(),
+    val history: List<Track> = emptyList(),
+    val playlists: List<BackupPlaylist> = emptyList(),
+    val searchHistory: List<String> = emptyList(),
+)
+
+sealed class BrowseTarget {
+    data class Album(val item: AlbumItem) : BrowseTarget()
+    data class Artist(val item: ArtistItem) : BrowseTarget()
+    data class Playlist(val item: PlaylistItem) : BrowseTarget()
+}
