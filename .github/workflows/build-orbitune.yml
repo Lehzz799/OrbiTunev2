@@ -31,8 +31,8 @@ jobs:
           echo "STORE_PASSWORD=orbitune-store-pass" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=orbitune-store-pass" >> "$GITHUB_ENV"
 
-      - name: Prepare env file for secrets plugin
-        run: touch .env
+      - name: Prepare env files for secrets plugin
+        run: touch .env .env.example
 
       - name: Build release APK
         run: |
