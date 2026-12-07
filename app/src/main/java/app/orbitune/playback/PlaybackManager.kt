@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -23,14 +24,17 @@ import app.orbitune.data.model.SleepTimerState
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.toTrack
 import app.orbitune.data.prefs.OrbiTunePreferences
+import app.orbitune.i18n.AppStrings
+import app.orbitune.i18n.IndonesianStrings
 import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
-import com.google.common.util.concurrent.MoreExecutors
 import com.lehzz.lyrics.LyricsEngine
 import com.lehzz.unduh.DownloadedSong
 import com.lehzz.unduh.MusicDownloader
 import com.lehzz.unduh.SongRef
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,7 +59,7 @@ data class PlayerUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val errorMessage: String? = null,
-    val gradientColors: List<Color> = listOf(Color(0xFF1E3A5F), Color(0xFF3E6BA3), Color(0xFF14243B)),
+    val gradientColors: List<Color> = listOf(Color(0xFF1E3A5F), Color(0xFF3E6CA3), Color(0xFF14243B)),
 )
 
 class PlaybackManager(
@@ -65,8 +69,19 @@ class PlaybackManager(
     private val libraryRepository: LibraryRepository,
     private val prefs: OrbiTunePreferences,
     val spectrumProcessor: SpectrumAudioProcessor,
+    private val stringsProvider: () -> AppStrings = { IndonesianStrings },
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, throwable ->
+            _playerState.update {
+                it.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    errorMessage = throwable.localizedMessage ?: stringsProvider().errorLoadAudio,
+                )
+            }
+        },
+    )
 
     private var mediaController: MediaController? = null
     private var controllerInitializing = false
@@ -107,22 +122,45 @@ class PlaybackManager(
     private fun connectController() {
         if (mediaController != null || controllerInitializing) return
         controllerInitializing = true
-        val token = SessionToken(context, ComponentName(context, OrbiTunePlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
-        future.addListener(
-            {
-                controllerInitializing = false
-                runCatching { future.get() }.onSuccess { controller ->
-                    mediaController = controller
-                    controller.addListener(playerListener)
-                    pendingTrackAfterConnect?.let { pending ->
-                        pendingTrackAfterConnect = null
-                        loadAndPlayTrack(pending)
-                    }
-                }
-            },
-            MoreExecutors.directExecutor(),
-        )
+        runCatching {
+            val token = SessionToken(context, ComponentName(context, OrbiTunePlaybackService::class.java))
+            val future = MediaController.Builder(context, token).buildAsync()
+            future.addListener(
+                {
+                    controllerInitializing = false
+                    runCatching { future.get() }
+                        .onSuccess { controller ->
+                            mediaController = controller
+                            controller.addListener(playerListener)
+                            pendingTrackAfterConnect?.let { pending ->
+                                pendingTrackAfterConnect = null
+                                loadAndPlayTrack(pending)
+                            }
+                        }
+                        .onFailure { err ->
+                            pendingTrackAfterConnect = null
+                            _playerState.update {
+                                it.copy(
+                                    isBuffering = false,
+                                    isPlaying = false,
+                                    errorMessage = err.localizedMessage ?: stringsProvider().errorPlayAudio,
+                                )
+                            }
+                        }
+                },
+                ContextCompat.getMainExecutor(context),
+            )
+        }.onFailure { err ->
+            controllerInitializing = false
+            pendingTrackAfterConnect = null
+            _playerState.update {
+                it.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    errorMessage = err.localizedMessage ?: stringsProvider().errorPlayAudio,
+                )
+            }
+        }
     }
 
     private val playerListener = object : Player.Listener {
@@ -147,7 +185,7 @@ class PlaybackManager(
                 it.copy(
                     isBuffering = false,
                     isPlaying = false,
-                    errorMessage = error.localizedMessage ?: "Gagal memutar audio",
+                    errorMessage = error.localizedMessage ?: stringsProvider().errorPlayAudio,
                 )
             }
         }
@@ -414,34 +452,56 @@ class PlaybackManager(
         scope.launch { libraryRepository.recordHistory(track) }
 
         playJob = scope.launch {
-            val uriResult = resolvePlayableUri(track)
-            uriResult.onSuccess { uri ->
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setAlbumTitle(track.album)
-                    .apply {
-                        if (track.thumbnailUrl.isNotBlank()) {
-                            setArtworkUri(Uri.parse(track.thumbnailUrl))
+            try {
+                val uriResult = resolvePlayableUri(track)
+                uriResult.onSuccess { uri ->
+                    runCatching {
+                        val metadata = MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artist)
+                            .setAlbumTitle(track.album)
+                            .apply {
+                                if (track.thumbnailUrl.isNotBlank()) {
+                                    setArtworkUri(Uri.parse(track.thumbnailUrl))
+                                }
+                            }
+                            .build()
+
+                        val mediaItem = MediaItem.Builder()
+                            .setMediaId(track.id)
+                            .setUri(uri)
+                            .setMediaMetadata(metadata)
+                            .build()
+
+                        mc.setMediaItem(mediaItem)
+                        mc.prepare()
+                        mc.play()
+                    }.onFailure { err ->
+                        _playerState.update {
+                            it.copy(
+                                isBuffering = false,
+                                isPlaying = false,
+                                errorMessage = err.message ?: stringsProvider().errorLoadAudio,
+                            )
                         }
                     }
-                    .build()
-
-                val mediaItem = MediaItem.Builder()
-                    .setMediaId(track.id)
-                    .setUri(uri)
-                    .setMediaMetadata(metadata)
-                    .build()
-
-                mc.setMediaItem(mediaItem)
-                mc.prepare()
-                mc.play()
-            }.onFailure { err ->
+                }.onFailure { err ->
+                    _playerState.update {
+                        it.copy(
+                            isBuffering = false,
+                            isPlaying = false,
+                            errorMessage = err.message ?: stringsProvider().errorLoadAudio,
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
                 _playerState.update {
                     it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        errorMessage = err.message ?: "Gagal memuat audio lagu",
+                        errorMessage = t.message ?: stringsProvider().errorLoadAudio,
                     )
                 }
             }
@@ -449,16 +509,22 @@ class PlaybackManager(
     }
 
     private suspend fun resolvePlayableUri(track: Track): Result<Uri> {
-        if (track.isLocal && !track.localUri.isNullOrBlank()) {
-            return Result.success(Uri.parse(track.localUri))
+        return try {
+            if (track.isLocal && !track.localUri.isNullOrBlank()) {
+                return Result.success(Uri.parse(track.localUri))
+            }
+            // ALWAYS check MusicDownloader cache first before streaming.
+            val cachedFile = musicDownloader.downloadedFile(track.id)
+            if (cachedFile != null && cachedFile.exists()) {
+                return Result.success(Uri.fromFile(cachedFile))
+            }
+            val quality = prefs.audioQuality.first()
+            ytManager.resolveStreamUrl(track.id, quality).map { Uri.parse(it.url) }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
-        // ALWAYS check MusicDownloader cache first before streaming.
-        val cachedFile = musicDownloader.downloadedFile(track.id)
-        if (cachedFile != null && cachedFile.exists()) {
-            return Result.success(Uri.fromFile(cachedFile))
-        }
-        val quality = prefs.audioQuality.first()
-        return ytManager.resolveStreamUrl(track.id, quality).map { Uri.parse(it.url) }
     }
 
     fun downloadTrack(track: Track) {
@@ -569,52 +635,58 @@ class PlaybackManager(
         }
         _lyricsState.value = LyricsState(trackId = track.id, isLoading = true)
         lyricsJob = scope.launch {
-            val lrc = withContext(Dispatchers.IO) {
-                LyricsEngine.getSyncedLyrics(
-                    id = track.id,
-                    title = track.title,
-                    artist = track.artist,
-                    album = track.album,
-                    durationSeconds = track.durationSec,
-                )
-            }
-            if (lrc.isNullOrBlank()) {
-                val ytPlain = withContext(Dispatchers.IO) {
-                    LyricsEngine.youTubeLyricsFetcher?.invoke(track.id)
+            try {
+                val lrc = withContext(Dispatchers.IO) {
+                    LyricsEngine.getSyncedLyrics(
+                        id = track.id,
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album,
+                        durationSeconds = track.durationSec,
+                    )
                 }
-                _lyricsState.value = LyricsState(
-                    trackId = track.id,
-                    isLoading = false,
-                    plainFallback = ytPlain,
-                )
-                return@launch
-            }
+                if (lrc.isNullOrBlank()) {
+                    val ytPlain = withContext(Dispatchers.IO) {
+                        LyricsEngine.youTubeLyricsFetcher?.invoke(track.id)
+                    }
+                    _lyricsState.value = LyricsState(
+                        trackId = track.id,
+                        isLoading = false,
+                        plainFallback = ytPlain,
+                    )
+                    return@launch
+                }
 
-            val hasWords = LyricsEngine.hasWordTimings(lrc)
-            val wordMap = if (hasWords) LyricsEngine.wordTimings(lrc) else emptyMap()
-            val parsed = LyricsEngine.parseLines(lrc)
-            val lines = parsed.map { (startMs, text) ->
-                LyricLineUi(
-                    startMs = startMs,
-                    text = text,
-                    words = wordMap[startMs].orEmpty(),
-                )
-            }.filter { it.text.isNotBlank() || it.words.isNotEmpty() }
+                val hasWords = LyricsEngine.hasWordTimings(lrc)
+                val wordMap = if (hasWords) LyricsEngine.wordTimings(lrc) else emptyMap()
+                val parsed = LyricsEngine.parseLines(lrc)
+                val lines = parsed.map { (startMs, text) ->
+                    LyricLineUi(
+                        startMs = startMs,
+                        text = text,
+                        words = wordMap[startMs].orEmpty(),
+                    )
+                }.filter { it.text.isNotBlank() || it.words.isNotEmpty() }
 
-            if (lines.isEmpty()) {
-                _lyricsState.value = LyricsState(
-                    trackId = track.id,
-                    isLoading = false,
-                    plainFallback = LyricsEngine.stripWordTags(lrc),
-                )
-            } else {
-                _lyricsState.value = LyricsState(
-                    trackId = track.id,
-                    isLoading = false,
-                    lines = lines,
-                    hasWordTimings = hasWords,
-                )
-                updateActiveLyricIndices(_playerState.value.positionMs)
+                if (lines.isEmpty()) {
+                    _lyricsState.value = LyricsState(
+                        trackId = track.id,
+                        isLoading = false,
+                        plainFallback = LyricsEngine.stripWordTags(lrc),
+                    )
+                } else {
+                    _lyricsState.value = LyricsState(
+                        trackId = track.id,
+                        isLoading = false,
+                        lines = lines,
+                        hasWordTimings = hasWords,
+                    )
+                    updateActiveLyricIndices(_playerState.value.positionMs)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _lyricsState.value = LyricsState(trackId = track.id, isLoading = false)
             }
         }
     }

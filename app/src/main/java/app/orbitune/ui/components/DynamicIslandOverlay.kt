@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.sp
 import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.model.DynamicIslandStyle
 import app.orbitune.data.model.LyricsState
+import app.orbitune.data.model.Track
+import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.playback.PlayerUiState
 import coil.compose.AsyncImage
 
@@ -81,11 +83,20 @@ fun DynamicIslandOverlay(
     onSkipPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onOpenNowPlaying: () -> Unit,
+    previewOnly: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val track = playerState.currentTrack
-    if (!config.enabled || track == null) return
+    val s = LocalAppStrings.current
+    val realTrack = playerState.currentTrack
+    if (!previewOnly && (!config.enabled || realTrack == null)) return
 
+    val track = realTrack ?: Track(
+        id = "preview_sample",
+        title = s.diSampleSongTitle,
+        artist = s.diSampleSongArtist,
+        durationSec = 215,
+        thumbnailUrl = "",
+    )
     var expanded by remember { mutableStateOf(false) }
 
     val accent1 = Color(config.accentColorArgb)
@@ -135,12 +146,19 @@ fun DynamicIslandOverlay(
     )
 
     val activeLineText = lyricsState.lines.getOrNull(lyricsState.activeLineIndex)?.text
+        ?: if (previewOnly && realTrack == null) s.diSampleLyricLine else null
 
-    Box(
-        modifier = modifier
+    val containerModifier = if (previewOnly) {
+        modifier.fillMaxWidth()
+    } else {
+        modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(top = 6.dp, start = 16.dp, end = 16.dp),
+            .padding(top = 6.dp, start = 16.dp, end = 16.dp)
+    }
+
+    Box(
+        modifier = containerModifier,
         contentAlignment = Alignment.TopCenter,
     ) {
         val baseWidth = if (expanded) 390.dp else 236.dp
@@ -173,7 +191,7 @@ fun DynamicIslandOverlay(
                             if (config.showVinylDisc) {
                                 VinylMiniDisc(
                                     imageUrl = track.thumbnailUrl,
-                                    rotation = if (playerState.isPlaying) vinylAngle else 0f,
+                                    rotation = if (playerState.isPlaying || previewOnly) vinylAngle else 0f,
                                     sizeDp = (26f * config.scale).toInt().coerceIn(22, 34),
                                 )
                             }
@@ -215,7 +233,7 @@ fun DynamicIslandOverlay(
                                 if (config.showVinylDisc) {
                                     VinylMiniDisc(
                                         imageUrl = track.thumbnailUrl,
-                                        rotation = if (playerState.isPlaying) vinylAngle else 0f,
+                                        rotation = if (playerState.isPlaying || previewOnly) vinylAngle else 0f,
                                         sizeDp = (48f * config.scale).toInt().coerceIn(40, 60),
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
@@ -239,19 +257,21 @@ fun DynamicIslandOverlay(
                                     )
                                 }
 
-                                IconButton(
-                                    onClick = {
-                                        expanded = false
-                                        onOpenNowPlaying()
-                                    },
-                                    modifier = Modifier.size(40.dp).testTag("dynamic_island_open_player"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.OpenInFull,
-                                        contentDescription = "Buka Now Playing",
-                                        tint = textColor,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                if (!previewOnly) {
+                                    IconButton(
+                                        onClick = {
+                                            expanded = false
+                                            onOpenNowPlaying()
+                                        },
+                                        modifier = Modifier.size(40.dp).testTag("dynamic_island_open_player"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.OpenInFull,
+                                            contentDescription = s.diOpenPlayerCd,
+                                            tint = textColor,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                                 IconButton(
                                     onClick = { expanded = false },
@@ -259,7 +279,7 @@ fun DynamicIslandOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
-                                        contentDescription = "Tutup",
+                                        contentDescription = s.close,
                                         tint = textColor.copy(alpha = 0.75f),
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -290,11 +310,11 @@ fun DynamicIslandOverlay(
                                 )
                             }
 
-                            val dur = playerState.durationMs.coerceAtLeast(1L)
-                            val pos = playerState.positionMs.coerceIn(0L, dur)
+                            val dur = if (realTrack != null) playerState.durationMs.coerceAtLeast(1L) else 215_000L
+                            val pos = if (realTrack != null) playerState.positionMs.coerceIn(0L, dur) else 72_000L
                             Slider(
                                 value = pos.toFloat() / dur.toFloat(),
-                                onValueChange = { frac -> onSeekTo((frac * dur).toLong()) },
+                                onValueChange = { frac -> if (realTrack != null) onSeekTo((frac * dur).toLong()) },
                                 colors = SliderDefaults.colors(
                                     thumbColor = accent2,
                                     activeTrackColor = accent2,
@@ -321,7 +341,7 @@ fun DynamicIslandOverlay(
                                         onClick = onSkipPrevious,
                                         modifier = Modifier.size(44.dp).testTag("island_prev"),
                                     ) {
-                                        Icon(Icons.Filled.SkipPrevious, contentDescription = "Sebelumnya", tint = textColor)
+                                        Icon(Icons.Filled.SkipPrevious, contentDescription = s.previous, tint = textColor)
                                     }
                                     IconButton(
                                         onClick = onTogglePlayPause,
@@ -333,7 +353,7 @@ fun DynamicIslandOverlay(
                                     ) {
                                         Icon(
                                             imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                            contentDescription = if (playerState.isPlaying) "Jeda" else "Putar",
+                                            contentDescription = if (playerState.isPlaying) s.pause else s.play,
                                             tint = textColor,
                                         )
                                     }
@@ -341,7 +361,7 @@ fun DynamicIslandOverlay(
                                         onClick = onSkipNext,
                                         modifier = Modifier.size(44.dp).testTag("island_next"),
                                     ) {
-                                        Icon(Icons.Filled.SkipNext, contentDescription = "Berikutnya", tint = textColor)
+                                        Icon(Icons.Filled.SkipNext, contentDescription = s.next, tint = textColor)
                                     }
                                 }
                                 Text(

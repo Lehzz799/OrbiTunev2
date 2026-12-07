@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.orbitune.core.YouTubeClientManager
 import app.orbitune.data.prefs.OrbiTunePreferences
+import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.ui.components.OrbiTuneLogoLoader
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import kotlinx.coroutines.launch
@@ -59,6 +60,7 @@ fun YouTubeLoginScreen(
     onCancel: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var pageProgress by remember { mutableIntStateOf(0) }
     var isVerifying by remember { mutableStateOf(false) }
@@ -76,8 +78,8 @@ fun YouTubeLoginScreen(
                 .onSuccess { info ->
                     prefs.saveYouTubeAccount(
                         cookie = cookie,
-                        name = info?.name?.ifBlank { null } ?: "Akun YouTube Music",
-                        email = info?.email?.ifBlank { null } ?: "Sinkronisasi Aktif",
+                        name = info?.name?.ifBlank { null } ?: s.ytAccountDefaultName,
+                        email = info?.email?.ifBlank { null } ?: s.ytAccountSyncActive,
                         avatarUrl = info?.thumbnails?.lastOrNull()?.url,
                     )
                     isVerifying = false
@@ -86,8 +88,8 @@ fun YouTubeLoginScreen(
                 .onFailure {
                     prefs.saveYouTubeAccount(
                         cookie = cookie,
-                        name = "Akun YouTube Music",
-                        email = "Tersambung via Cookie",
+                        name = s.ytAccountDefaultName,
+                        email = s.ytAccountCookieConnected,
                         avatarUrl = null,
                     )
                     isVerifying = false
@@ -116,20 +118,20 @@ fun YouTubeLoginScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Kembali",
+                        contentDescription = s.back,
                         tint = colors.textPrimary,
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Column {
                     Text(
-                        text = "Masuk YouTube Music",
+                        text = s.ytLoginTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "Login via WebView & simpan cookie sesi",
+                        text = s.ytLoginSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
@@ -145,7 +147,7 @@ fun YouTubeLoginScreen(
                 ) {
                     Icon(Icons.Filled.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Gunakan")
+                    Text(s.ytLoginUseCookie)
                 }
             }
         }
@@ -214,7 +216,7 @@ fun YouTubeLoginScreen(
                         .background(colors.background.copy(alpha = 0.85f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    OrbiTuneLogoLoader(label = "Menghubungkan akun YouTube Music...")
+                    OrbiTuneLogoLoader(label = s.ytLoginConnecting)
                 }
             }
         }

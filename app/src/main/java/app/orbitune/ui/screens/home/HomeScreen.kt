@@ -54,6 +54,7 @@ import app.orbitune.core.YouTubeClientManager
 import app.orbitune.data.model.HomeFeed
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.toTrackOrNull
+import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.ui.components.OrbiTuneLogoLoader
 import app.orbitune.ui.components.SectionHeader
 import app.orbitune.ui.components.YTItemCarouselCard
@@ -83,6 +84,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var homeFeed by remember { mutableStateOf<HomeFeed?>(null) }
     var isLoading by remember { mutableStateOf(true) }
@@ -163,7 +165,7 @@ fun HomeScreen(
                             color = colors.textPrimary,
                         )
                         Text(
-                            text = "Musik & Rekomendasi",
+                            text = s.homeSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                         )
@@ -176,7 +178,7 @@ fun HomeScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
-                        contentDescription = "Muat ulang beranda",
+                        contentDescription = s.homeRefreshCd,
                         tint = colors.textPrimary,
                     )
                 }
@@ -224,13 +226,13 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = "Radio Builder",
+                                text = s.radioBuilderTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary,
                             )
                             Text(
-                                text = "Racik campuran artis & genre sesuai suasana hati",
+                                text = s.radioBuilderSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary,
                             )
@@ -239,7 +241,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "Buka Radio Builder",
+                        contentDescription = s.radioBuilderOpenCd,
                         tint = colors.accent,
                     )
                 }
@@ -250,7 +252,7 @@ fun HomeScreen(
         if (recentHistory.isNotEmpty()) {
             item {
                 Column {
-                    SectionHeader(title = "Baru Diputar")
+                    SectionHeader(title = s.recentlyPlayed)
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -307,7 +309,7 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth().height(260.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    OrbiTuneLogoLoader(size = 72.dp, label = "Memuat beranda musik...")
+                    OrbiTuneLogoLoader(size = 72.dp, label = s.homeLoading)
                 }
             }
         } else {
@@ -330,7 +332,7 @@ fun HomeScreen(
                             onClick = { reload() },
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                         ) {
-                            Text("Coba Lagi")
+                            Text(s.retry)
                         }
                     }
                 }
@@ -359,7 +361,7 @@ fun HomeScreen(
                 if (feed.charts.isNotEmpty()) {
                     item {
                         Column {
-                            SectionHeader(title = "Tangga Lagu")
+                            SectionHeader(title = s.chartsTitle)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -412,7 +414,7 @@ fun HomeScreen(
                 if (feed.newReleases.isNotEmpty()) {
                     item {
                         Column {
-                            SectionHeader(title = "Rilisan Baru")
+                            SectionHeader(title = s.newReleasesTitle)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -431,7 +433,7 @@ fun HomeScreen(
                 if (feed.newMusicVideos.isNotEmpty()) {
                     item {
                         Column {
-                            SectionHeader(title = "Video Musik Terbaru")
+                            SectionHeader(title = s.newMusicVideosTitle)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -451,7 +453,7 @@ fun HomeScreen(
                 if (feed.moodCategories.isNotEmpty()) {
                     item {
                         Column {
-                            SectionHeader(title = "Mood & Genre")
+                            SectionHeader(title = s.moodAndGenresTitle)
                             feed.moodCategories.forEach { cat ->
                                 Text(
                                     text = cat.title,

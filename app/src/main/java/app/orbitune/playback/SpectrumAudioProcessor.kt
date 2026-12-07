@@ -36,7 +36,7 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
 
         // Read a quick pass of PCM 16-bit samples to compute real-time band magnitudes
         // without altering the audio passed through to outputBuffer.
-        val readCopy = inputBuffer.asReadOnlyBuffer()
+        val readCopy = inputBuffer.asReadOnlyBuffer().order(inputBuffer.order())
         val sampleCount = remaining / 2
         if (sampleCount >= bandCount) {
             val step = (sampleCount / (bandCount * 4)).coerceAtLeast(1)

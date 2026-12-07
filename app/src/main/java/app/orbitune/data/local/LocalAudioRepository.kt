@@ -23,7 +23,10 @@ class LocalAudioRepository(private val context: Context) {
         return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
     }
 
-    suspend fun loadLocalSongs(): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun loadLocalSongs(
+        unknownArtistFallback: String = "Artis Tidak Diketahui",
+        localTitleFallback: String = "Audio Lokal",
+    ): List<Track> = withContext(Dispatchers.IO) {
         if (!hasAudioPermission()) return@withContext emptyList()
 
         val result = mutableListOf<Track>()
@@ -57,10 +60,10 @@ class LocalAudioRepository(private val context: Context) {
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
-                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Audio Lokal"
+                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: localTitleFallback
                     val artist = cursor.getString(artistCol)
                         ?.takeIf { it.isNotBlank() && it != "<unknown>" }
-                        ?: "Artis Tidak Diketahui"
+                        ?: unknownArtistFallback
                     val album = cursor.getString(albumCol)
                         ?.takeIf { it.isNotBlank() && it != "<unknown>" }
                     val albumId = cursor.getLong(albumIdCol)

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.orbitune.data.model.Track
+import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import app.orbitune.ui.theme.SilverBlueGlow
 import coil.compose.AsyncImage
@@ -54,6 +55,7 @@ fun MiniPlayerBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     Box(
@@ -154,7 +156,7 @@ fun MiniPlayerBar(
                         } else {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlaying) "Jeda" else "Putar",
+                                contentDescription = if (isPlaying) s.pause else s.play,
                                 tint = colors.accent,
                             )
                         }

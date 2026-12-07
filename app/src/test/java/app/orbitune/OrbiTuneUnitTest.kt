@@ -8,6 +8,9 @@ import app.orbitune.ui.components.formatMillis
 import com.lehzz.lyrics.LyricsEngine
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import app.orbitune.i18n.AppLanguage
+import app.orbitune.i18n.formatLocalized
+import app.orbitune.i18n.stringsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,5 +56,24 @@ class OrbiTuneUnitTest {
         val words = LyricsEngine.wordTimings(enhancedLrc)
         assertEquals(1, words.size)
         assertEquals(2, words[12_000L]?.size)
+    }
+
+    @Test
+    fun appLanguages_all18ProvideCompleteNonBlankTranslationsAndValidFormats() {
+        assertEquals(18, AppLanguage.entries.size)
+        AppLanguage.entries.forEach { lang ->
+            assertEquals(lang, AppLanguage.fromCode(lang.code))
+            val s = stringsFor(lang)
+            assertTrue(s.navHome.isNotBlank())
+            assertTrue(s.settingsTitle.isNotBlank())
+            assertTrue(s.settingsCategoryLanguage.isNotBlank())
+            assertTrue(s.diOutsideEnabledTitle.isNotBlank())
+            assertTrue(s.errorPlayAudio.isNotBlank())
+            assertTrue(formatLocalized(s.librarySummaryFmt, 3, 2, 1).contains("3"))
+            assertTrue(formatLocalized(s.backupExportedFmt, 5).contains("5"))
+            assertTrue(formatLocalized(s.diScaleFmt, 110).contains("110"))
+            assertTrue(formatLocalized(s.savedToNamedPlaylistToastFmt, "Mix").contains("Mix"))
+        }
+        assertEquals(AppLanguage.INDONESIAN, AppLanguage.fromCode("unknown-xx"))
     }
 }

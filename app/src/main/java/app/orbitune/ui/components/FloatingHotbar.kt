@@ -47,20 +47,28 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.orbitune.i18n.AppStrings
+import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import app.orbitune.ui.theme.SilverBlueGlow
 import app.orbitune.ui.theme.SilverBluePrimary
 
 enum class MainTab(
-    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String,
 ) {
-    HOME("Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    SEARCH("Search", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
-    LIBRARY("Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
-    ACCOUNT("Account", Icons.Filled.Person, Icons.Outlined.Person, "nav_account"),
+    HOME(Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+    SEARCH(Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
+    LIBRARY(Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
+    ACCOUNT(Icons.Filled.Person, Icons.Outlined.Person, "nav_account");
+
+    fun label(s: AppStrings): String = when (this) {
+        HOME -> s.navHome
+        SEARCH -> s.navSearch
+        LIBRARY -> s.navLibrary
+        ACCOUNT -> s.navAccount
+    }
 }
 
 @Composable
@@ -70,6 +78,7 @@ fun FloatingHotbar(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
 
     Box(
         modifier = modifier
@@ -165,15 +174,16 @@ fun FloatingHotbar(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
+                            val tabLabel = tab.label(s)
                             Icon(
                                 imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label,
+                                contentDescription = tabLabel,
                                 tint = contentColor,
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = tab.label,
+                                text = tabLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = contentColor,

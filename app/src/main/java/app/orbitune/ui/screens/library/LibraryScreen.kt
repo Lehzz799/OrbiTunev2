@@ -68,6 +68,9 @@ import app.orbitune.data.model.DownloadTaskState
 import app.orbitune.data.model.PlaylistUi
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.UserAccountState
+import app.orbitune.i18n.AppStrings
+import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.i18n.formatLocalized
 import app.orbitune.ui.components.TrackListRow
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import coil.compose.AsyncImage
@@ -76,13 +79,22 @@ import com.lehzz.unduh.MusicDownloader
 import com.maxrave.kotlinytmusicscraper.models.PlaylistItem
 import kotlinx.coroutines.launch
 
-enum class LibraryTab(val label: String) {
-    ALL("Semua"),
-    DOWNLOADS("Unduhan"),
-    LOCAL("Lokal"),
-    FAVORITES("Favorit"),
-    PLAYLISTS("Playlist"),
-    HISTORY("Riwayat"),
+enum class LibraryTab {
+    ALL,
+    DOWNLOADS,
+    LOCAL,
+    FAVORITES,
+    PLAYLISTS,
+    HISTORY;
+
+    fun label(s: AppStrings): String = when (this) {
+        ALL -> s.libTabAll
+        DOWNLOADS -> s.libTabDownloads
+        LOCAL -> s.libTabLocal
+        FAVORITES -> s.libTabFavorites
+        PLAYLISTS -> s.libTabPlaylists
+        HISTORY -> s.libTabHistory
+    }
 }
 
 @Composable
@@ -115,6 +127,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf(LibraryTab.ALL) }
     var localTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -132,13 +145,21 @@ fun LibraryScreen(
     ) { granted ->
         hasAudioPerm = granted
         if (granted) {
-            scope.launch { localTracks = localAudioRepository.loadLocalSongs() }
+            scope.launch {
+                localTracks = localAudioRepository.loadLocalSongs(
+                    unknownArtistFallback = s.unknownArtist,
+                    localTitleFallback = s.localAudioTitleFallback,
+                )
+            }
         }
     }
 
-    LaunchedEffect(hasAudioPerm) {
+    LaunchedEffect(hasAudioPerm, s) {
         if (hasAudioPerm) {
-            localTracks = localAudioRepository.loadLocalSongs()
+            localTracks = localAudioRepository.loadLocalSongs(
+                unknownArtistFallback = s.unknownArtist,
+                localTitleFallback = s.localAudioTitleFallback,
+            )
         }
     }
 
@@ -178,13 +199,13 @@ fun LibraryScreen(
         ) {
             Column {
                 Text(
-                    text = "Library",
+                    text = s.libraryTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
                 )
                 Text(
-                    text = "${favorites.size} favorit • ${downloads.size} unduhan • ${localTracks.size} lokal",
+                    text = formatLocalized(s.librarySummaryFmt, favorites.size, downloads.size, localTracks.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
                 )
@@ -193,7 +214,7 @@ fun LibraryScreen(
                 onClick = onCreatePlaylist,
                 modifier = Modifier.size(48.dp).testTag("library_create_playlist_button"),
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "Buat playlist baru", tint = colors.accent)
+                Icon(Icons.Filled.Add, contentDescription = s.libraryCreatePlaylistCd, tint = colors.accent)
             }
         }
 
@@ -208,7 +229,7 @@ fun LibraryScreen(
                 FilterChip(
                     selected = tab == selectedTab,
                     onClick = { selectedTab = tab },
-                    label = { Text(tab.label) },
+                    label = { Text(tab.label(s)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = colors.accentSoft,
                         selectedLabelColor = colors.accent,
@@ -229,7 +250,7 @@ fun LibraryScreen(
                     if (combined.isNotEmpty()) {
                         item {
                             QuickPlayHeader(
-                                countLabel = "${combined.size} lagu tersedia offline & favorit",
+                                countLabel = formatLocalized(s.libAllAvailableFmt, combined.size),
                                 onPlayAll = { onPlayQueue(combined, 0) },
                                 onShuffleAll = { onPlayQueue(combined.shuffled(), 0) },
                             )
@@ -254,8 +275,8 @@ fun LibraryScreen(
                     } else {
                         item {
                             EmptyLibraryCard(
-                                message = "Belum ada lagu di Library. Sukai lagu, unduh musik, atau izinkan akses audio perangkat.",
-                                actionLabel = if (!hasAudioPerm) "Pindai Audio Lokal" else null,
+                                message = s.libAllEmptyMsg,
+                                actionLabel = if (!hasAudioPerm) s.libScanLocalAudio else null,
                                 onAction = { audioLauncher.launch(audioPerm) },
                             )
                         }
@@ -266,7 +287,7 @@ fun LibraryScreen(
                     item {
                         val sizeMb = String.format(java.util.Locale.US, "%.1f MB", musicDownloader.totalSizeBytes() / (1024f * 1024f))
                         Text(
-                            text = "Cache Unduhan ($sizeMb)",
+                            text = formatLocalized(s.libDownloadsCacheFmt, sizeMb),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary,
@@ -298,7 +319,7 @@ fun LibraryScreen(
                                         }
                                     }
                                     IconButton(onClick = { onCancelDownload(task.videoId) }) {
-                                        Icon(Icons.Filled.Cancel, contentDescription = "Batalkan", tint = colors.textSecondary)
+                                        Icon(Icons.Filled.Cancel, contentDescription = s.cancel, tint = colors.textSecondary)
                                     }
                                 }
                             }
@@ -307,7 +328,7 @@ fun LibraryScreen(
 
                     if (downloadedTracks.isEmpty() && activeDownloads.isEmpty()) {
                         item {
-                            EmptyLibraryCard(message = "Belum ada lagu yang diunduh untuk pemutaran offline.")
+                            EmptyLibraryCard(message = s.libDownloadsEmpty)
                         }
                     } else {
                         itemsIndexed(downloadedTracks, key = { _, t -> "dl_${t.id}" }) { idx, track ->
@@ -330,17 +351,24 @@ fun LibraryScreen(
                     if (!hasAudioPerm) {
                         item {
                             EmptyLibraryCard(
-                                message = "Izinkan akses file audio untuk menampilkan dan memutar musik yang tersimpan di HP Anda.",
-                                actionLabel = "Izinkan Akses Audio",
+                                message = s.libLocalPermissionMsg,
+                                actionLabel = s.libAllowAudioAccess,
                                 onAction = { audioLauncher.launch(audioPerm) },
                             )
                         }
                     } else if (localTracks.isEmpty()) {
                         item {
                             EmptyLibraryCard(
-                                message = "Tidak ditemukan file audio di penyimpanan perangkat.",
-                                actionLabel = "Pindai Ulang",
-                                onAction = { scope.launch { localTracks = localAudioRepository.loadLocalSongs() } },
+                                message = s.libLocalEmpty,
+                                actionLabel = s.libRescan,
+                                onAction = {
+                                    scope.launch {
+                                        localTracks = localAudioRepository.loadLocalSongs(
+                                            unknownArtistFallback = s.unknownArtist,
+                                            localTitleFallback = s.localAudioTitleFallback,
+                                        )
+                                    }
+                                },
                             )
                         }
                     } else {
@@ -351,13 +379,22 @@ fun LibraryScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 QuickPlayHeader(
-                                    countLabel = "${localTracks.size} lagu di perangkat",
+                                    countLabel = formatLocalized(s.libLocalCountFmt, localTracks.size),
                                     onPlayAll = { onPlayQueue(localTracks, 0) },
                                     onShuffleAll = { onPlayQueue(localTracks.shuffled(), 0) },
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(onClick = { scope.launch { localTracks = localAudioRepository.loadLocalSongs() } }) {
-                                    Icon(Icons.Filled.Refresh, contentDescription = "Pindai ulang", tint = colors.accent)
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            localTracks = localAudioRepository.loadLocalSongs(
+                                                unknownArtistFallback = s.unknownArtist,
+                                                localTitleFallback = s.localAudioTitleFallback,
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = s.libRescan, tint = colors.accent)
                                 }
                             }
                         }
@@ -377,11 +414,11 @@ fun LibraryScreen(
 
                 LibraryTab.FAVORITES -> {
                     if (favorites.isEmpty()) {
-                        item { EmptyLibraryCard(message = "Belum ada lagu favorit. Ketuk ikon hati saat memutar lagu.") }
+                        item { EmptyLibraryCard(message = s.libFavoritesEmpty) }
                     } else {
                         item {
                             QuickPlayHeader(
-                                countLabel = "${favorites.size} lagu disukai",
+                                countLabel = formatLocalized(s.libFavoritesCountFmt, favorites.size),
                                 onPlayAll = { onPlayQueue(favorites, 0) },
                                 onShuffleAll = { onPlayQueue(favorites.shuffled(), 0) },
                             )
@@ -413,16 +450,16 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Playlist Lokal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                            TextButton(onClick = onCreatePlaylist) { Text("+ Buat Baru", color = colors.accent) }
+                            Text(s.libLocalPlaylistsTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                            TextButton(onClick = onCreatePlaylist) { Text(s.libCreateNewShort, color = colors.accent) }
                         }
                     }
 
                     if (playlists.isEmpty()) {
                         item {
                             EmptyLibraryCard(
-                                message = "Belum ada playlist lokal.",
-                                actionLabel = "Buat Playlist",
+                                message = s.libPlaylistsEmpty,
+                                actionLabel = s.libCreatePlaylist,
                                 onAction = onCreatePlaylist,
                             )
                         }
@@ -459,10 +496,10 @@ fun LibraryScreen(
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(pl.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                                        Text("${pl.trackCount} lagu", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                        Text(formatLocalized(s.libTrackCountFmt, pl.trackCount), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                                     }
                                     IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Hapus playlist", tint = colors.textSecondary)
+                                        Icon(Icons.Filled.DeleteOutline, contentDescription = s.libDeletePlaylistCd, tint = colors.textSecondary)
                                     }
                                 }
                             }
@@ -472,7 +509,7 @@ fun LibraryScreen(
                     if (accountState.isLoggedIn && ytPlaylists.isNotEmpty()) {
                         item {
                             Text(
-                                text = "Playlist Akun YouTube Music",
+                                text = s.libYtPlaylistsTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary,
@@ -512,7 +549,7 @@ fun LibraryScreen(
 
                 LibraryTab.HISTORY -> {
                     if (history.isEmpty()) {
-                        item { EmptyLibraryCard(message = "Riwayat pemutaran masih kosong.") }
+                        item { EmptyLibraryCard(message = s.libHistoryEmpty) }
                     } else {
                         item {
                             Row(
@@ -520,8 +557,8 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("${history.size} riwayat terbaru", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-                                TextButton(onClick = onClearHistory) { Text("Bersihkan", color = colors.accent) }
+                                Text(formatLocalized(s.libHistoryCountFmt, history.size), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                                TextButton(onClick = onClearHistory) { Text(s.clear, color = colors.accent) }
                             }
                         }
                         itemsIndexed(history, key = { _, t -> "h_${t.id}" }) { idx, track ->
@@ -556,6 +593,7 @@ private fun QuickPlayHeader(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -576,7 +614,7 @@ private fun QuickPlayHeader(
             ) {
                 Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Acak")
+                Text(s.shuffle)
             }
             Button(
                 onClick = onPlayAll,
@@ -586,7 +624,7 @@ private fun QuickPlayHeader(
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Putar")
+                Text(s.play)
             }
         }
     }

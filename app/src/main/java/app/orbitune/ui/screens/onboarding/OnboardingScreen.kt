@@ -1,8 +1,11 @@
 package app.orbitune.ui.screens.onboarding
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,12 +28,15 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -43,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +68,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.orbitune.R
+import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.overlay.canDrawSystemOverlays
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import app.orbitune.ui.theme.SilverBlueGlow
 import app.orbitune.ui.theme.SilverBluePrimary
@@ -72,7 +84,9 @@ fun OnboardingScreen(
     onLoginWithYouTubeMusic: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var step by remember { mutableIntStateOf(0) }
 
     val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -97,6 +111,17 @@ fun OnboardingScreen(
                 true
             },
         )
+    }
+    var overlayGranted by remember { mutableStateOf(canDrawSystemOverlays(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                overlayGranted = canDrawSystemOverlays(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val audioLauncher = rememberLauncherForActivityResult(
@@ -134,7 +159,6 @@ fun OnboardingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top progress dots
             Row(
                 modifier = Modifier.padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -163,6 +187,7 @@ fun OnboardingScreen(
                     1 -> PermissionsStep(
                         notifGranted = notifGranted,
                         audioGranted = audioGranted,
+                        overlayGranted = overlayGranted,
                         onRequestNotif = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -170,6 +195,13 @@ fun OnboardingScreen(
                         },
                         onRequestAudio = {
                             audioLauncher.launch(audioPerm)
+                        },
+                        onRequestOverlay = {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}"),
+                            )
+                            runCatching { context.startActivity(intent) }
                         },
                     )
                     else -> AccountChoiceStep(
@@ -179,7 +211,6 @@ fun OnboardingScreen(
                 }
             }
 
-            // Bottom action controls
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -192,7 +223,7 @@ fun OnboardingScreen(
                         onClick = { step-- },
                         modifier = Modifier.testTag("onboarding_back_button"),
                     ) {
-                        Text("Kembali", color = colors.textSecondary)
+                        Text(s.back, color = colors.textSecondary)
                     }
                 } else {
                     Spacer(modifier = Modifier.width(80.dp))
@@ -207,7 +238,7 @@ fun OnboardingScreen(
                             .height(52.dp)
                             .testTag("onboarding_next_button"),
                     ) {
-                        Text(if (step == 0) "Mulai" else "Lanjut")
+                        Text(if (step == 0) s.onboardingStart else s.onboardingNext)
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -220,7 +251,7 @@ fun OnboardingScreen(
                         onClick = onContinueAsGuest,
                         modifier = Modifier.testTag("onboarding_skip_guest"),
                     ) {
-                        Text("Lewati sebagai Tamu", color = colors.accent)
+                        Text(s.onboardingSkipGuest, color = colors.accent)
                     }
                 }
             }
@@ -231,6 +262,7 @@ fun OnboardingScreen(
 @Composable
 private fun AboutStep() {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -269,7 +301,7 @@ private fun AboutStep() {
         Spacer(modifier = Modifier.height(10.dp))
 
         Text(
-            text = "Streaming musik tanpa batas dengan antarmuka bersih bergaya iOS 26, lirik tersinkron per kata, unduhan offline, equalizer, dan Dynamic Island interaktif.",
+            text = s.onboardingTagline,
             style = MaterialTheme.typography.bodyLarge,
             color = colors.textSecondary,
             textAlign = TextAlign.Center,
@@ -281,48 +313,64 @@ private fun AboutStep() {
 private fun PermissionsStep(
     notifGranted: Boolean,
     audioGranted: Boolean,
+    overlayGranted: Boolean,
     onRequestNotif: () -> Unit,
     onRequestAudio: () -> Unit,
+    onRequestOverlay: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "Izin Aplikasi",
+            text = s.permissionsTitle,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "OrbiTune hanya meminta izin yang benar-benar dibutuhkan untuk kontrol pemutaran dan membaca lagu lokal di perangkat Anda.",
+            text = s.permissionsSubtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary,
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         PermissionCard(
             icon = Icons.Filled.NotificationsActive,
-            title = "Notifikasi & Kontrol Layar Kunci",
-            description = "Menampilkan mini player di notifikasi dan kontrol musik saat layar terkunci.",
+            title = s.permNotifTitle,
+            description = s.permNotifDesc,
             granted = notifGranted,
             onRequest = onRequestNotif,
             testTag = "permission_notif_button",
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         PermissionCard(
             icon = Icons.Filled.AudioFile,
-            title = "Akses Audio Perangkat",
-            description = "Memindai file musik MP3, FLAC, dan M4A yang tersimpan di penyimpanan HP Anda ke tab Library.",
+            title = s.permAudioTitle,
+            description = s.permAudioDesc,
             granted = audioGranted,
             onRequest = onRequestAudio,
             testTag = "permission_audio_button",
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        PermissionCard(
+            icon = Icons.Filled.Layers,
+            title = s.permOverlayTitle,
+            description = s.permOverlayDesc,
+            granted = overlayGranted,
+            onRequest = onRequestOverlay,
+            testTag = "permission_overlay_button",
         )
     }
 }
@@ -337,6 +385,7 @@ private fun PermissionCard(
     testTag: String,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -377,7 +426,7 @@ private fun PermissionCard(
             if (granted) {
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "Diizinkan",
+                    contentDescription = s.granted,
                     tint = colors.accent,
                     modifier = Modifier.size(28.dp),
                 )
@@ -387,7 +436,7 @@ private fun PermissionCard(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.testTag(testTag),
                 ) {
-                    Text("Izinkan")
+                    Text(s.allow)
                 }
             }
         }
@@ -400,6 +449,7 @@ private fun AccountChoiceStep(
     onLoginWithYouTube: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -421,14 +471,14 @@ private fun AccountChoiceStep(
         }
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = "Pilih Mode Masuk",
+            text = s.accountChoiceTitle,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Anda bisa langsung mendengarkan seluruh fitur utama sebagai Tamu tanpa login, atau hubungkan akun YouTube Music kapan saja.",
+            text = s.accountChoiceSubtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary,
             textAlign = TextAlign.Center,
@@ -446,7 +496,7 @@ private fun AccountChoiceStep(
         ) {
             Icon(Icons.Filled.PersonOutline, contentDescription = null)
             Spacer(modifier = Modifier.width(10.dp))
-            Text("Lanjutkan sebagai Tamu", fontWeight = FontWeight.SemiBold)
+            Text(s.continueAsGuest, fontWeight = FontWeight.SemiBold)
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -459,7 +509,7 @@ private fun AccountChoiceStep(
                 .testTag("onboarding_ytm_login_button"),
             shape = RoundedCornerShape(18.dp),
         ) {
-            Text("Masuk dengan YouTube Music (Cookie)", color = colors.textPrimary)
+            Text(s.signInYouTubeCookie, color = colors.textPrimary)
         }
     }
 }

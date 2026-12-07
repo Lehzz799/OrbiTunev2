@@ -22,8 +22,6 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    // Ship only the ABIs real phones use; x86/x86_64 are emulator-only and
-    // added ~40 MB of native libraries to the APK.
     ndk {
       abiFilters += listOf("arm64-v8a", "armeabi-v7a")
     }

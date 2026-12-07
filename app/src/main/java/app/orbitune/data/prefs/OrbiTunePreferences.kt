@@ -15,6 +15,7 @@ import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.model.DynamicIslandStyle
 import app.orbitune.data.model.UserAccountState
+import app.orbitune.i18n.AppLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -25,6 +26,7 @@ class OrbiTunePreferences(private val context: Context) {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val YT_COOKIE = stringPreferencesKey("yt_cookie")
         val ACCOUNT_NAME = stringPreferencesKey("account_name")
         val ACCOUNT_EMAIL = stringPreferencesKey("account_email")
@@ -60,6 +62,11 @@ class OrbiTunePreferences(private val context: Context) {
             }.getOrDefault(AudioQuality.HIGH)
         }
 
+    val appLanguage: Flow<AppLanguage> =
+        context.dataStore.data.map { prefs ->
+            AppLanguage.fromCode(prefs[Keys.APP_LANGUAGE])
+        }
+
     val ytCookie: Flow<String?> =
         context.dataStore.data.map { it[Keys.YT_COOKIE]?.takeIf { c -> c.isNotBlank() } }
 
@@ -71,8 +78,8 @@ class OrbiTunePreferences(private val context: Context) {
             } else {
                 UserAccountState(
                     isLoggedIn = true,
-                    name = prefs[Keys.ACCOUNT_NAME] ?: "Akun YouTube Music",
-                    email = prefs[Keys.ACCOUNT_EMAIL] ?: "Tersambung via Cookie",
+                    name = prefs[Keys.ACCOUNT_NAME].orEmpty(),
+                    email = prefs[Keys.ACCOUNT_EMAIL].orEmpty(),
                     avatarUrl = prefs[Keys.ACCOUNT_AVATAR],
                 )
             }
@@ -118,6 +125,10 @@ class OrbiTunePreferences(private val context: Context) {
 
     suspend fun setAudioQuality(quality: AudioQuality) {
         context.dataStore.edit { it[Keys.AUDIO_QUALITY] = quality.name }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.code }
     }
 
     suspend fun saveYouTubeAccount(

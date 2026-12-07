@@ -26,8 +26,8 @@ class OrbiTunePlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val app = application as OrbiTuneApp
-        val spectrumProcessor = app.spectrumAudioProcessor
+        val app = application as? OrbiTuneApp
+        val spectrumProcessor = app?.takeIf { it.isInitialized }?.spectrumAudioProcessor ?: SpectrumAudioProcessor()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -54,55 +54,63 @@ class OrbiTunePlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        app.audioEffects.attachToSession(player.audioSessionId)
+        if (app != null && app.isInitialized) {
+            app.audioEffects.attachToSession(player.audioSessionId)
+        }
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                app.audioEffects.attachToSession(audioSessionId)
+                if (app != null && app.isInitialized) {
+                    app.audioEffects.attachToSession(audioSessionId)
+                }
             }
         })
 
         val forwardingPlayer = object : ForwardingPlayer(player) {
             override fun isCommandAvailable(command: Int): Boolean {
+                val pm = app?.takeIf { it.isInitialized }?.playbackManager
                 return when (command) {
                     Player.COMMAND_SEEK_TO_NEXT,
-                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> app.playbackManager.hasNextTrack()
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> pm?.hasNextTrack() ?: false
                     Player.COMMAND_SEEK_TO_PREVIOUS,
-                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> app.playbackManager.hasPreviousTrack()
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> pm?.hasPreviousTrack() ?: false
                     else -> super.isCommandAvailable(command)
                 }
             }
 
             override fun getAvailableCommands(): Player.Commands {
+                val pm = app?.takeIf { it.isInitialized }?.playbackManager
                 val base = super.getAvailableCommands().buildUpon()
-                if (app.playbackManager.hasNextTrack()) {
+                if (pm?.hasNextTrack() == true) {
                     base.add(Player.COMMAND_SEEK_TO_NEXT)
                     base.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                 }
-                if (app.playbackManager.hasPreviousTrack()) {
+                if (pm?.hasPreviousTrack() == true) {
                     base.add(Player.COMMAND_SEEK_TO_PREVIOUS)
                     base.add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
                 }
                 return base.build()
             }
 
-            override fun hasNextMediaItem(): Boolean = app.playbackManager.hasNextTrack()
+            override fun hasNextMediaItem(): Boolean =
+                app?.takeIf { it.isInitialized }?.playbackManager?.hasNextTrack() ?: false
 
-            override fun hasPreviousMediaItem(): Boolean = app.playbackManager.hasPreviousTrack()
+            override fun hasPreviousMediaItem(): Boolean =
+                app?.takeIf { it.isInitialized }?.playbackManager?.hasPreviousTrack() ?: false
 
             override fun seekToNext() {
-                app.playbackManager.skipNext()
+                app?.takeIf { it.isInitialized }?.playbackManager?.skipNext()
             }
 
             override fun seekToNextMediaItem() {
-                app.playbackManager.skipNext()
+                app?.takeIf { it.isInitialized }?.playbackManager?.skipNext()
             }
 
             override fun seekToPrevious() {
-                app.playbackManager.skipPrevious()
+                app?.takeIf { it.isInitialized }?.playbackManager?.skipPrevious()
             }
 
             override fun seekToPreviousMediaItem() {
-                app.playbackManager.skipPrevious()
+                app?.takeIf { it.isInitialized }?.playbackManager?.skipPrevious()
             }
         }
 

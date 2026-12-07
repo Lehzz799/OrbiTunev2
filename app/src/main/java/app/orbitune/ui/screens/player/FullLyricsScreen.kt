@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orbitune.data.model.LyricLineUi
 import app.orbitune.data.model.LyricsState
+import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.playback.PlayerUiState
 import app.orbitune.ui.components.OrbiTuneLogoLoader
 import app.orbitune.ui.theme.SilverBlueGlow
@@ -60,6 +61,7 @@ fun FullLyricsScreen(
     onSeekTo: (Long) -> Unit,
     onClose: () -> Unit,
 ) {
+    val s = LocalAppStrings.current
     val track = playerState.currentTrack
     val listState = rememberLazyListState()
 
@@ -99,12 +101,12 @@ fun FullLyricsScreen(
                     onClick = onClose,
                     modifier = Modifier.size(48.dp).testTag("full_lyrics_close"),
                 ) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Tutup lirik", tint = Color.White)
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = s.closeLyricsCd, tint = Color.White)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track?.title ?: "Lirik",
+                        text = track?.title ?: s.lyricsLabel,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -126,7 +128,7 @@ fun FullLyricsScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         OrbiTuneLogoLoader(
                             size = 64.dp,
-                            label = "Mengambil lirik tersinkron...",
+                            label = s.fetchingSyncedLyrics,
                             tint = Color.White,
                         )
                     }
@@ -172,7 +174,7 @@ fun FullLyricsScreen(
                 else -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Lirik tidak tersedia untuk lagu ini.",
+                            text = s.lyricsUnavailable,
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color.White.copy(alpha = 0.7f),
                         )

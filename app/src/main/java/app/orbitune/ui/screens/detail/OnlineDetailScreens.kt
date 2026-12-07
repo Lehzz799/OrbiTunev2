@@ -58,6 +58,7 @@ import app.orbitune.data.model.Track
 import app.orbitune.data.model.UserAccountState
 import app.orbitune.data.model.toTrack
 import app.orbitune.data.model.toTrackOrNull
+import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.ui.components.OrbiTuneLogoLoader
 import app.orbitune.ui.components.SectionHeader
 import app.orbitune.ui.components.TrackListRow
@@ -93,6 +94,7 @@ fun AlbumDetailScreen(
     onOpenArtist: (String) -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     var albumPage by remember(browseId) { mutableStateOf<AlbumPage?>(null) }
     var isLoading by remember(browseId) { mutableStateOf(true) }
     var errorMsg by remember(browseId) { mutableStateOf<String?>(null) }
@@ -104,7 +106,7 @@ fun AlbumDetailScreen(
         errorMsg = null
         ytManager.getAlbum(browseId)
             .onSuccess { albumPage = it }
-            .onFailure { errorMsg = it.message ?: "Gagal memuat album" }
+            .onFailure { errorMsg = it.message ?: s.failedLoadAlbum }
         isLoading = false
     }
 
@@ -120,15 +122,15 @@ fun AlbumDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = colors.textPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = colors.textPrimary)
             }
-            Text("Album", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            Text(s.albumNoun, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
         }
 
         when {
             isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    OrbiTuneLogoLoader(label = "Memuat album...")
+                    OrbiTuneLogoLoader(label = s.loadingAlbum)
                 }
             }
             errorMsg != null -> {
@@ -170,7 +172,7 @@ fun AlbumDetailScreen(
                                 ) {
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Putar")
+                                    Text(s.play)
                                 }
                                 OutlinedButton(
                                     onClick = { if (tracks.isNotEmpty()) onPlayQueue(tracks.shuffled(), 0) },
@@ -178,13 +180,13 @@ fun AlbumDetailScreen(
                                 ) {
                                     Icon(Icons.Filled.Shuffle, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Acak")
+                                    Text(s.shuffle)
                                 }
                                 IconButton(
                                     onClick = { tracks.forEach(onDownload) },
                                     modifier = Modifier.size(48.dp),
                                 ) {
-                                    Icon(Icons.Filled.Download, contentDescription = "Unduh semua", tint = colors.accent)
+                                    Icon(Icons.Filled.Download, contentDescription = s.downloadAllCd, tint = colors.accent)
                                 }
                             }
                         }
@@ -235,6 +237,7 @@ fun ArtistDetailScreen(
     onOpenBrowse: (BrowseEndpoint) -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var artistPage by remember(browseId) { mutableStateOf<ArtistPage?>(null) }
@@ -249,7 +252,7 @@ fun ArtistDetailScreen(
         errorMsg = null
         ytManager.getArtist(browseId)
             .onSuccess { artistPage = it }
-            .onFailure { errorMsg = it.message ?: "Gagal memuat profil artis" }
+            .onFailure { errorMsg = it.message ?: s.failedLoadArtist }
         isLoading = false
     }
 
@@ -265,15 +268,15 @@ fun ArtistDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = colors.textPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = colors.textPrimary)
             }
-            Text("Artis", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            Text(s.artistNoun, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
         }
 
         when {
             isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    OrbiTuneLogoLoader(label = "Memuat artis...")
+                    OrbiTuneLogoLoader(label = s.loadingArtist)
                 }
             }
             errorMsg != null -> {
@@ -313,13 +316,13 @@ fun ArtistDetailScreen(
                                             ytManager.setSubscribed(browseId, next)
                                                 .onFailure {
                                                     subscribed = !next
-                                                    Toast.makeText(context, "Gagal memperbarui langganan", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, s.failedUpdateSubscription, Toast.LENGTH_SHORT).show()
                                                 }
                                         }
                                     },
                                     shape = RoundedCornerShape(16.dp),
                                 ) {
-                                    Text(if (subscribed) "Berlangganan" else "Subscribe")
+                                    Text(if (subscribed) s.subscribed else s.subscribe)
                                 }
                             }
                         }
@@ -329,7 +332,7 @@ fun ArtistDetailScreen(
                         item {
                             SectionHeader(
                                 title = section.title,
-                                actionLabel = if (section.moreEndpoint != null) "Lihat semua" else null,
+                                actionLabel = if (section.moreEndpoint != null) s.seeAll else null,
                                 onActionClick = section.moreEndpoint?.let { ep -> { onOpenBrowse(ep) } },
                             )
                         }

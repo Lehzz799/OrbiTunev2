@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import app.orbitune.core.YouTubeClientManager
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.toTrack
+import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.i18n.formatLocalized
 import app.orbitune.ui.components.OrbiTuneLogoLoader
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import coil.compose.AsyncImage
@@ -68,6 +70,7 @@ fun RadioBuilderSheet(
     onStartRadioQueue: (List<Track>) -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var builder by remember { mutableStateOf<RadioBuilder?>(null) }
     var genres by remember { mutableStateOf<List<RadioSeed>>(emptyList()) }
@@ -91,7 +94,7 @@ fun RadioBuilderSheet(
                 }
             }
         }.onFailure {
-            errorText = it.message ?: "Gagal memuat Radio Builder"
+            errorText = it.message ?: s.radioFailedLoadError
         }
         genres = gRes
         isLoading = false
@@ -112,7 +115,7 @@ fun RadioBuilderSheet(
                 Icon(Icons.Filled.Radio, contentDescription = null, tint = colors.accent)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = builder?.title ?: "Radio Builder",
+                    text = builder?.title ?: s.radioBuilderTitle,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
@@ -120,7 +123,7 @@ fun RadioBuilderSheet(
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Pilih artis atau genre sebagai benih untuk menyusun radio personal.",
+                text = s.radioBuilderDesc,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
             )
@@ -132,7 +135,7 @@ fun RadioBuilderSheet(
                         modifier = Modifier.fillMaxWidth().height(200.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        OrbiTuneLogoLoader(size = 54.dp, label = "Menyiapkan benih radio...")
+                        OrbiTuneLogoLoader(size = 54.dp, label = s.radioPreparingSeeds)
                     }
                 }
                 errorText != null -> {
@@ -146,7 +149,7 @@ fun RadioBuilderSheet(
                     val rb = builder
                     if (rb != null) {
                         Text(
-                            text = "Pilih Artis (${selectedTokens.size} dipilih)",
+                            text = formatLocalized(s.radioSelectArtistsFmt, selectedTokens.size),
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.textPrimary,
                         )
@@ -223,7 +226,7 @@ fun RadioBuilderSheet(
                         if (genres.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Genre Dari Lagu Anda",
+                                text = s.radioGenresFromYourMusic,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.textPrimary,
                             )
@@ -299,12 +302,12 @@ fun RadioBuilderSheet(
                                                 onStartRadioQueue(tracks)
                                                 onDismiss()
                                             } else {
-                                                errorText = "Radio tidak mengembalikan lagu"
+                                                errorText = s.radioNoSongsError
                                             }
                                         }
                                         .onFailure {
                                             isStarting = false
-                                            errorText = it.message ?: "Gagal memulai radio"
+                                            errorText = it.message ?: s.radioFailedStartError
                                         }
                                 }
                             },
@@ -316,7 +319,7 @@ fun RadioBuilderSheet(
                                 .height(52.dp)
                                 .testTag("radio_builder_start_button"),
                         ) {
-                            Text(if (isStarting) "Menyusun Radio..." else (rb.doneLabel ?: "Putar Radio Sekarang"))
+                            Text(if (isStarting) s.radioBuilding else (rb.doneLabel ?: s.radioPlayNow))
                         }
                         Spacer(modifier = Modifier.height(20.dp))
                     }

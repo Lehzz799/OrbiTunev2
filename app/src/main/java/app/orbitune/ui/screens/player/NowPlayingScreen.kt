@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import app.orbitune.data.model.LyricsState
 import app.orbitune.data.model.RepeatMode as PlayerRepeatMode
 import app.orbitune.data.model.Track
+import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.playback.PlayerUiState
 import app.orbitune.ui.components.formatMillis
 import app.orbitune.ui.components.shareTrack
@@ -121,11 +122,13 @@ fun NowPlayingScreen(
     onOpenSleepTimer: () -> Unit,
     onOpenEqualizer: () -> Unit,
 ) {
-    val track = playerState.currentTrack ?: run {
-        onClose()
+    val track = playerState.currentTrack
+    if (track == null) {
+        androidx.compose.runtime.LaunchedEffect(Unit) { onClose() }
         return
     }
     val context = LocalContext.current
+    val s = LocalAppStrings.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onClose)
@@ -208,12 +211,12 @@ fun NowPlayingScreen(
                     onClick = onClose,
                     modifier = Modifier.size(48.dp).testTag("now_playing_close"),
                 ) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Tutup pemutar", tint = Color.White, modifier = Modifier.size(30.dp))
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = s.closePlayerCd, tint = Color.White, modifier = Modifier.size(30.dp))
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SEDANG DIPUTAR",
+                        text = s.nowPlayingBadge,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.68f),
                     )
@@ -233,7 +236,7 @@ fun NowPlayingScreen(
                         onClick = onOpenQueue,
                         modifier = Modifier.size(48.dp).testTag("now_playing_queue_button"),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Antrean", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = s.openQueueCd, tint = Color.White)
                     }
 
                     Box {
@@ -241,7 +244,7 @@ fun NowPlayingScreen(
                             onClick = { menuExpanded = true },
                             modifier = Modifier.size(48.dp).testTag("now_playing_more_menu"),
                         ) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "Menu lainnya", tint = Color.White)
+                            Icon(Icons.Filled.MoreVert, contentDescription = s.moreMenuCd, tint = Color.White)
                         }
                         DropdownMenu(
                             expanded = menuExpanded,
@@ -249,7 +252,7 @@ fun NowPlayingScreen(
                         ) {
                             if (!track.isLocal) {
                                 DropdownMenuItem(
-                                    text = { Text(if (isDownloaded) "Hapus unduhan" else "Unduh") },
+                                    text = { Text(if (isDownloaded) s.deleteDownload else s.download) },
                                     leadingIcon = {
                                         Icon(
                                             if (isDownloaded) Icons.Filled.DeleteOutline else Icons.Filled.Download,
@@ -263,7 +266,7 @@ fun NowPlayingScreen(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("Tambahkan ke playlist") },
+                                text = { Text(s.addToPlaylist) },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
@@ -271,7 +274,7 @@ fun NowPlayingScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Putar berikutnya") },
+                                text = { Text(s.playNext) },
                                 leadingIcon = { Icon(Icons.Filled.QueuePlayNext, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
@@ -279,16 +282,16 @@ fun NowPlayingScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Bagikan") },
+                                text = { Text(s.share) },
                                 leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
-                                    shareTrack(context, track)
+                                    shareTrack(context, track, s)
                                 },
                             )
                             if (!track.isLocal) {
                                 DropdownMenuItem(
-                                    text = { Text("Lihat artist") },
+                                    text = { Text(s.viewArtist) },
                                     leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
@@ -296,7 +299,7 @@ fun NowPlayingScreen(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Lihat album") },
+                                    text = { Text(s.viewAlbum) },
                                     leadingIcon = { Icon(Icons.Filled.Album, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
@@ -305,7 +308,7 @@ fun NowPlayingScreen(
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("Sleep timer") },
+                                text = { Text(s.sleepTimerTitle) },
                                 leadingIcon = { Icon(Icons.Filled.Bedtime, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
@@ -313,7 +316,7 @@ fun NowPlayingScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Equalizer") },
+                                text = { Text(s.equalizerTitle) },
                                 leadingIcon = { Icon(Icons.Filled.Equalizer, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
@@ -384,7 +387,7 @@ fun NowPlayingScreen(
                     ) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            contentDescription = if (isFavorite) "Hapus dari favorit" else "Sukai lagu",
+                            contentDescription = if (isFavorite) s.removeFromFavoritesCd else s.likeSongCd,
                             tint = if (isFavorite) Color(0xFFFF4D6D) else Color.White,
                         )
                     }
@@ -412,7 +415,7 @@ fun NowPlayingScreen(
                             when {
                                 lyricsState.isLoading -> {
                                     Text(
-                                        text = "Memuat lirik tersinkron...",
+                                        text = s.loadingSyncedLyrics,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = Color.White.copy(alpha = 0.7f),
                                         maxLines = 1,
@@ -458,7 +461,7 @@ fun NowPlayingScreen(
                                 }
                                 else -> {
                                     Text(
-                                        text = if (lyricsState.plainFallback != null) "Ketuk untuk melihat lirik lengkap" else "Lirik",
+                                        text = if (lyricsState.plainFallback != null) s.tapFullLyrics else s.lyricsLabel,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = Color.White.copy(alpha = 0.72f),
                                         maxLines = 1,
@@ -469,7 +472,7 @@ fun NowPlayingScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.Filled.Lyrics,
-                            contentDescription = "Buka lirik penuh",
+                            contentDescription = s.openFullLyricsCd,
                             tint = SilverBlueGlow,
                             modifier = Modifier.size(20.dp),
                         )
@@ -521,7 +524,7 @@ fun NowPlayingScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Shuffle,
-                            contentDescription = "Acak",
+                            contentDescription = s.shuffle,
                             tint = if (playerState.shuffleEnabled) SilverBlueGlow else Color.White.copy(alpha = 0.65f),
                         )
                     }
@@ -532,7 +535,7 @@ fun NowPlayingScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.SkipPrevious,
-                            contentDescription = "Sebelumnya",
+                            contentDescription = s.previous,
                             tint = Color.White,
                             modifier = Modifier.size(36.dp),
                         )
@@ -556,7 +559,7 @@ fun NowPlayingScreen(
                         } else {
                             Icon(
                                 imageVector = if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (playerState.isPlaying) "Jeda" else "Putar",
+                                contentDescription = if (playerState.isPlaying) s.pause else s.play,
                                 tint = Color(0xFF0E1726),
                                 modifier = Modifier.size(38.dp),
                             )
@@ -569,7 +572,7 @@ fun NowPlayingScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.SkipNext,
-                            contentDescription = "Berikutnya",
+                            contentDescription = s.next,
                             tint = Color.White,
                             modifier = Modifier.size(36.dp),
                         )
@@ -585,7 +588,7 @@ fun NowPlayingScreen(
                             } else {
                                 Icons.Filled.Repeat
                             },
-                            contentDescription = "Ulangi",
+                            contentDescription = s.repeat,
                             tint = if (playerState.repeatMode != PlayerRepeatMode.OFF) SilverBlueGlow else Color.White.copy(alpha = 0.65f),
                         )
                     }

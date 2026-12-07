@@ -34,6 +34,9 @@ import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.ChartSummary
 import app.orbitune.data.model.HomeFeed
 import app.orbitune.data.model.HomeShelf
+import app.orbitune.i18n.AppLanguage
+import app.orbitune.i18n.AppStrings
+import app.orbitune.i18n.IndonesianStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -44,7 +47,15 @@ import kotlin.math.abs
 class YouTubeClientManager {
     // ONE singleton instance reused everywhere as required.
     val youtube: YouTube = YouTube().apply {
-        locale = YouTubeLocale(gl = "ID", hl = "en")
+        locale = YouTubeLocale(gl = "ID", hl = "id")
+    }
+
+    @Volatile
+    var currentStrings: AppStrings = IndonesianStrings
+
+    fun updateLanguage(language: AppLanguage, strings: AppStrings) {
+        currentStrings = strings
+        youtube.locale = YouTubeLocale(gl = youtube.locale.gl, hl = language.ytHl)
     }
 
     fun updateCookie(cookie: String?) {
@@ -73,14 +84,15 @@ class YouTubeClientManager {
     suspend fun resolveStreamUrl(videoId: String, quality: AudioQuality): Result<StreamSource> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val s = currentStrings
                 val (_, playerResponse, _) = youtube.player(videoId).getOrThrow()
                 if (playerResponse.playabilityStatus.status != "OK" &&
                     playerResponse.streamingData == null
                 ) {
-                    error(playerResponse.playabilityStatus.reason ?: "Lagu tidak dapat diputar")
+                    error(playerResponse.playabilityStatus.reason ?: s.errorSongUnplayable)
                 }
                 val streamingData = playerResponse.streamingData
-                    ?: error("Stream data kosong")
+                    ?: error(s.errorStreamDataEmpty)
 
                 val audioFormats = streamingData.adaptiveFormats.filter {
                     it.mimeType.startsWith("audio", ignoreCase = true) && !it.url.isNullOrBlank()
@@ -89,7 +101,7 @@ class YouTubeClientManager {
                     ?: streamingData.formats?.firstOrNull { !it.url.isNullOrBlank() }
 
                 val finalUrl = chosen?.url ?: streamingData.hlsManifestUrl
-                    ?: error("URL stream tidak ditemukan")
+                    ?: error(s.errorStreamUrlMissing)
 
                 val ext = when {
                     chosen?.mimeType?.contains("webm", ignoreCase = true) == true -> "webm"
@@ -160,7 +172,7 @@ class YouTubeClientManager {
                 charts = charts,
                 moodCategories = moodRes,
                 error = if (fallbackHome.isEmpty() && newRes == null && charts.isEmpty()) {
-                    mixedRes.exceptionOrNull()?.message ?: "Gagal memuat beranda"
+                    mixedRes.exceptionOrNull()?.message ?: currentStrings.failedToLoadHome
                 } else null,
             )
         }
@@ -179,7 +191,7 @@ class YouTubeClientManager {
         withContext(Dispatchers.IO) {
             runCatching {
                 val radioId = RadioBuilderParser.radioId(seedTokens, chipIds)
-                    ?: error("Pilih minimal satu lagu, artis, atau genre")
+                    ?: error(currentStrings.radioPickAtLeastOneError)
                 youtube.next(WatchEndpoint(playlistId = radioId)).getOrThrow()
             }
         }
@@ -304,7 +316,7 @@ class YouTubeClientManager {
                 ?.runs
                 ?.firstOrNull()
                 ?.text
-                ?: "Rekomendasi"
+                ?: currentStrings.shelfRecommendationsFallback
             val items = carousel.contents.mapNotNull { item ->
                 item.musicTwoRowItemRenderer?.let { RelatedPage.fromMusicTwoRowItemRenderer(it) }
                     ?: item.musicResponsiveListItemRenderer?.let {
@@ -315,7 +327,8 @@ class YouTubeClientManager {
         }
 
         content.gridRenderer?.let { grid ->
-            val title = grid.header?.gridHeaderRenderer?.title?.runs?.firstOrNull()?.text ?: "Koleksi"
+            val title = grid.header?.gridHeaderRenderer?.title?.runs?.firstOrNull()?.text
+                ?: currentStrings.shelfCollectionFallback
             val items = grid.items.mapNotNull { item ->
                 item.musicTwoRowItemRenderer?.let { RelatedPage.fromMusicTwoRowItemRenderer(it) }
             }
@@ -323,7 +336,7 @@ class YouTubeClientManager {
         }
 
         content.musicShelfRenderer?.let { shelf ->
-            val title = shelf.title?.runs?.firstOrNull()?.text ?: "Daftar Lagu"
+            val title = shelf.title?.runs?.firstOrNull()?.text ?: currentStrings.shelfTrackListFallback
             val items = shelf.contents.orEmpty().mapNotNull { row ->
                 row.musicResponsiveListItemRenderer?.let {
                     SearchPage.toYTItem(it) ?: RelatedPage.fromMusicResponsiveListItemRenderer(it)

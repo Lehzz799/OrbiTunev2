@@ -53,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.orbitune.data.model.DownloadTaskState
 import app.orbitune.data.model.Track
+import app.orbitune.i18n.AppStrings
+import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.i18n.formatLocalized
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import coil.compose.AsyncImage
 import com.maxrave.kotlinytmusicscraper.models.AlbumItem
@@ -77,18 +80,18 @@ fun formatMillis(ms: Long): String {
     return String.format(Locale.US, "%d:%02d", mins, secs)
 }
 
-fun shareTrack(context: Context, track: Track) {
+fun shareTrack(context: Context, track: Track, strings: AppStrings) {
     val text = if (track.isLocal) {
         "${track.title} — ${track.artist}"
     } else {
-        "Dengarkan \"${track.title}\" oleh ${track.artist} di OrbiTune:\n${track.shareLink}"
+        formatLocalized(strings.shareMessageFmt, track.title, track.artist, track.shareLink)
     }
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, track.title)
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    context.startActivity(Intent.createChooser(intent, "Bagikan lagu"))
+    context.startActivity(Intent.createChooser(intent, strings.shareSongChooser))
 }
 
 @Composable
@@ -109,6 +112,7 @@ fun TrackListRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -166,7 +170,7 @@ fun TrackListRow(
                     if (isDownloaded) {
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Tersimpan offline",
+                            contentDescription = s.savedOfflineCd,
                             tint = colors.accent,
                             modifier = Modifier.size(13.dp),
                         )
@@ -215,7 +219,7 @@ fun TrackListRow(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
-                        contentDescription = "Opsi lagu",
+                        contentDescription = s.trackOptionsCd,
                         tint = colors.textSecondary,
                     )
                 }
@@ -226,7 +230,7 @@ fun TrackListRow(
                 ) {
                     if (onPlayNext != null) {
                         DropdownMenuItem(
-                            text = { Text("Putar berikutnya") },
+                            text = { Text(s.playNext) },
                             leadingIcon = { Icon(Icons.Filled.QueuePlayNext, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -236,7 +240,7 @@ fun TrackListRow(
                     }
                     if (onAddToQueue != null) {
                         DropdownMenuItem(
-                            text = { Text("Tambahkan ke antrean") },
+                            text = { Text(s.addToQueue) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -247,7 +251,7 @@ fun TrackListRow(
                     if (!track.isLocal) {
                         if (isDownloaded && onDeleteDownload != null) {
                             DropdownMenuItem(
-                                text = { Text("Hapus unduhan") },
+                                text = { Text(s.deleteDownload) },
                                 leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
@@ -256,7 +260,7 @@ fun TrackListRow(
                             )
                         } else if (!isDownloaded && onDownload != null) {
                             DropdownMenuItem(
-                                text = { Text("Unduh") },
+                                text = { Text(s.download) },
                                 leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
@@ -267,7 +271,7 @@ fun TrackListRow(
                     }
                     if (onAddToPlaylist != null) {
                         DropdownMenuItem(
-                            text = { Text("Tambahkan ke playlist") },
+                            text = { Text(s.addToPlaylist) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -276,16 +280,16 @@ fun TrackListRow(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Bagikan") },
+                        text = { Text(s.share) },
                         leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
-                            shareTrack(context, track)
+                            shareTrack(context, track, s)
                         },
                     )
                     if (!track.artistId.isNullOrBlank() && onOpenArtist != null) {
                         DropdownMenuItem(
-                            text = { Text("Lihat artist") },
+                            text = { Text(s.viewArtist) },
                             leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -295,7 +299,7 @@ fun TrackListRow(
                     }
                     if (!track.albumId.isNullOrBlank() && onOpenAlbum != null) {
                         DropdownMenuItem(
-                            text = { Text("Lihat album") },
+                            text = { Text(s.viewAlbum) },
                             leadingIcon = { Icon(Icons.Filled.Album, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -317,13 +321,14 @@ fun YTItemCarouselCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val isArtist = item is ArtistItem
     val subtitle = when (item) {
-        is SongItem -> item.artists.joinToString(", ") { it.name }.ifBlank { "Lagu" }
-        is VideoItem -> item.artists.joinToString(", ") { it.name }.ifBlank { "Video Musik" }
-        is AlbumItem -> item.artists?.joinToString(", ") { it.name }?.ifBlank { "Album" } ?: "Album"
-        is PlaylistItem -> item.author?.name ?: item.songCountText ?: "Playlist"
-        is ArtistItem -> item.subscribers ?: "Artis"
+        is SongItem -> item.artists.joinToString(", ") { it.name }.ifBlank { s.songNoun }
+        is VideoItem -> item.artists.joinToString(", ") { it.name }.ifBlank { s.musicVideoNoun }
+        is AlbumItem -> item.artists?.joinToString(", ") { it.name }?.ifBlank { s.albumNoun } ?: s.albumNoun
+        is PlaylistItem -> item.author?.name ?: item.songCountText ?: s.playlistNoun
+        is ArtistItem -> item.subscribers ?: s.artistNoun
     }
 
     Column(

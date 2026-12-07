@@ -19,24 +19,31 @@ class BackupManager(
         encodeDefaults = true
     }
 
-    suspend fun exportToUri(uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun exportToUri(
+        uri: Uri,
+        openDestError: String = "Gagal membuka berkas tujuan",
+    ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val snapshot = libraryRepository.createBackupSnapshot()
             val payload = json.encodeToString(snapshot)
             context.contentResolver.openOutputStream(uri)?.use { stream ->
                 stream.write(payload.toByteArray(Charsets.UTF_8))
                 stream.flush()
-            } ?: error("Gagal membuka berkas tujuan")
+            } ?: error(openDestError)
             snapshot.favorites.size + snapshot.playlists.size + snapshot.history.size
         }
     }
 
-    suspend fun importFromUri(uri: Uri, merge: Boolean = true): Result<OrbiTuneBackup> =
+    suspend fun importFromUri(
+        uri: Uri,
+        merge: Boolean = true,
+        readError: String = "Gagal membaca berkas cadangan",
+    ): Result<OrbiTuneBackup> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
                     stream.bufferedReader(Charsets.UTF_8).readText()
-                } ?: error("Gagal membaca berkas cadangan")
+                } ?: error(readError)
                 val backup = json.decodeFromString<OrbiTuneBackup>(raw)
                 libraryRepository.restoreBackup(backup, merge = merge)
                 backup

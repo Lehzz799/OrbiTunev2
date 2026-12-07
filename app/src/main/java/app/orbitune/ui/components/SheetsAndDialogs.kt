@@ -59,6 +59,8 @@ import app.orbitune.data.model.EqualizerState
 import app.orbitune.data.model.PlaylistUi
 import app.orbitune.data.model.SleepTimerState
 import app.orbitune.data.model.Track
+import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.i18n.formatLocalized
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import coil.compose.AsyncImage
 
@@ -73,6 +75,7 @@ fun QueueBottomSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
         Column(
             modifier = Modifier
@@ -81,7 +84,7 @@ fun QueueBottomSheet(
                 .padding(horizontal = 16.dp),
         ) {
             Text(
-                text = "Antrean Pemutaran (${queue.size})",
+                text = formatLocalized(s.playbackQueueFmt, queue.size),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary,
@@ -126,16 +129,16 @@ fun QueueBottomSheet(
                             }
                             if (idx > 0) {
                                 IconButton(onClick = { onMoveItem(idx, idx - 1) }, modifier = Modifier.size(38.dp)) {
-                                    Icon(Icons.Filled.ArrowUpward, contentDescription = "Naik", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.ArrowUpward, contentDescription = s.moveUp, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                                 }
                             }
                             if (idx < queue.lastIndex) {
                                 IconButton(onClick = { onMoveItem(idx, idx + 1) }, modifier = Modifier.size(38.dp)) {
-                                    Icon(Icons.Filled.ArrowDownward, contentDescription = "Turun", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.ArrowDownward, contentDescription = s.moveDown, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                                 }
                             }
                             IconButton(onClick = { onRemoveItem(idx) }, modifier = Modifier.size(38.dp)) {
-                                Icon(Icons.Filled.Close, contentDescription = "Hapus dari antrean", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Close, contentDescription = s.removeFromQueueCd, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -159,6 +162,7 @@ fun EqualizerBottomSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
         Column(
             modifier = Modifier
@@ -173,23 +177,23 @@ fun EqualizerBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Equalizer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                Text(s.equalizerTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onResetFlat) { Text("Reset", color = colors.accent) }
+                    TextButton(onClick = onResetFlat) { Text(s.eqReset, color = colors.accent) }
                     Switch(checked = eqState.enabled, onCheckedChange = onToggleEnabled)
                 }
             }
 
             if (!eqState.isAvailable) {
                 Text(
-                    text = "Putar sebuah lagu terlebih dahulu untuk mengaktifkan mesin Equalizer audio.",
+                    text = s.eqNeedSongMsg,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary,
                     modifier = Modifier.padding(vertical = 20.dp),
                 )
             } else {
                 if (eqState.presets.isNotEmpty()) {
-                    Text("Preset", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                    Text(s.eqPreset, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -206,7 +210,7 @@ fun EqualizerBottomSheet(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                Text("Bass Boost (${eqState.bassBoostStrength / 10}%)", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                Text(formatLocalized(s.eqBassBoostFmt, eqState.bassBoostStrength / 10), style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                 Slider(
                     value = eqState.bassBoostStrength.toFloat(),
                     onValueChange = { onSetBassBoost(it.toInt()) },
@@ -216,7 +220,7 @@ fun EqualizerBottomSheet(
 
                 val minRange = eqState.bands.firstOrNull()?.minLevelMb?.toFloat() ?: -1500f
                 val maxRange = eqState.bands.firstOrNull()?.maxLevelMb?.toFloat() ?: 1500f
-                Text("Treble (${eqState.trebleBoostMb / 100} dB)", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                Text(formatLocalized(s.eqTrebleFmt, eqState.trebleBoostMb / 100), style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                 Slider(
                     value = eqState.trebleBoostMb.toFloat().coerceIn(minRange, maxRange),
                     onValueChange = { onSetTrebleBoost(it.toInt()) },
@@ -225,7 +229,7 @@ fun EqualizerBottomSheet(
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("Frekuensi Band", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                Text(s.eqFreqBands, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                 Spacer(modifier = Modifier.height(6.dp))
                 eqState.bands.forEach { band ->
                     val freqText = if (band.centerFreqHz >= 1000) {
@@ -268,6 +272,7 @@ fun SleepTimerBottomSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     var finishSong by remember(state.finishCurrentSong) { mutableStateOf(state.finishCurrentSong) }
     val presets = listOf(10, 15, 30, 45, 60, 90)
 
@@ -278,13 +283,13 @@ fun SleepTimerBottomSheet(
                 .padding(horizontal = 20.dp, vertical = 12.dp)
                 .testTag("sleep_timer_sheet"),
         ) {
-            Text("Sleep Timer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            Text(s.sleepTimerTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
             if (state.isActive) {
                 Spacer(modifier = Modifier.height(6.dp))
                 val label = if (state.remainingMillis > 0L) {
-                    "Berhenti dalam ${formatMillis(state.remainingMillis)}"
+                    formatLocalized(s.sleepStopsInFmt, formatMillis(state.remainingMillis))
                 } else {
-                    "Berhenti setelah lagu ini selesai"
+                    s.sleepStopsAfterSong
                 }
                 Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.accent)
             }
@@ -294,7 +299,12 @@ fun SleepTimerBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Selesaikan lagu yang sedang diputar dulu", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                Text(
+                    s.sleepFinishCurrentSong,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
                 Switch(checked = finishSong, onCheckedChange = { finishSong = it })
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -310,7 +320,7 @@ fun SleepTimerBottomSheet(
                         },
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Text("$mins mnt")
+                        Text(formatLocalized(s.minutesShortFmt, mins))
                     }
                 }
             }
@@ -325,7 +335,7 @@ fun SleepTimerBottomSheet(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Akhir Lagu Ini")
+                    Text(s.sleepEndOfSong)
                 }
                 if (state.isActive) {
                     OutlinedButton(
@@ -336,7 +346,7 @@ fun SleepTimerBottomSheet(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Matikan Timer")
+                        Text(s.sleepTurnOff)
                     }
                 }
             }
@@ -354,12 +364,13 @@ fun AddToPlaylistDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     var newName by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
-        title = { Text("Tambahkan ke Playlist", color = colors.textPrimary) },
+        title = { Text(s.addToPlaylistTitle, color = colors.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(track.title, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -385,7 +396,7 @@ fun AddToPlaylistDialog(
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
-                    placeholder = { Text("Atau buat playlist baru...") },
+                    placeholder = { Text(s.addToPlaylistPlaceholder) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -402,12 +413,12 @@ fun AddToPlaylistDialog(
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Buat & Simpan")
+                    Text(s.createAndSave)
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Tutup") }
+            TextButton(onClick = onDismiss) { Text(s.close) }
         },
     )
 }
@@ -421,6 +432,7 @@ fun PlaylistNameDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     var text by remember(initialValue) { mutableStateOf(initialValue) }
 
     AlertDialog(
@@ -431,7 +443,7 @@ fun PlaylistNameDialog(
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = { Text("Nama playlist") },
+                placeholder = { Text(s.playlistNamePlaceholder) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -450,7 +462,7 @@ fun PlaylistNameDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         },
     )
 }

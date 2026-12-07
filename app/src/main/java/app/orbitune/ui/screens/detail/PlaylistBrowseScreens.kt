@@ -64,6 +64,8 @@ import app.orbitune.data.model.DownloadTaskState
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.toTrack
 import app.orbitune.data.model.toTrackOrNull
+import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.i18n.formatLocalized
 import app.orbitune.ui.components.OrbiTuneLogoLoader
 import app.orbitune.ui.components.SectionHeader
 import app.orbitune.ui.components.TrackListRow
@@ -99,6 +101,7 @@ fun PlaylistDetailScreen(
     onOpenArtist: (String) -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var page by remember(playlistId) { mutableStateOf<PlaylistPage?>(null) }
     var tracks by remember(playlistId) { mutableStateOf<List<Track>>(emptyList()) }
@@ -118,7 +121,7 @@ fun PlaylistDetailScreen(
                 tracks = res.songs.map { it.toTrack() }
                 continuation = res.songsContinuation ?: res.continuation
             }
-            .onFailure { errorMsg = it.message ?: "Gagal memuat playlist" }
+            .onFailure { errorMsg = it.message ?: s.failedLoadPlaylist }
         isLoading = false
     }
 
@@ -134,15 +137,15 @@ fun PlaylistDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = colors.textPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = colors.textPrimary)
             }
-            Text("Playlist", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            Text(s.playlistNoun, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.textPrimary)
         }
 
         when {
             isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    OrbiTuneLogoLoader(label = "Memuat playlist...")
+                    OrbiTuneLogoLoader(label = s.loadingPlaylist)
                 }
             }
             errorMsg != null -> {
@@ -183,7 +186,7 @@ fun PlaylistDetailScreen(
                                 ) {
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Putar")
+                                    Text(s.play)
                                 }
                                 OutlinedButton(
                                     onClick = { if (tracks.isNotEmpty()) onPlayQueue(tracks.shuffled(), 0) },
@@ -191,13 +194,13 @@ fun PlaylistDetailScreen(
                                 ) {
                                     Icon(Icons.Filled.Shuffle, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Acak")
+                                    Text(s.shuffle)
                                 }
                                 IconButton(
                                     onClick = { tracks.forEach(onDownload) },
                                     modifier = Modifier.size(48.dp),
                                 ) {
-                                    Icon(Icons.Filled.Download, contentDescription = "Unduh semua", tint = colors.accent)
+                                    Icon(Icons.Filled.Download, contentDescription = s.downloadAllCd, tint = colors.accent)
                                 }
                             }
                         }
@@ -240,7 +243,7 @@ fun PlaylistDetailScreen(
                                     },
                                     enabled = !isLoadingMore,
                                 ) {
-                                    Text(if (isLoadingMore) "Memuat..." else "Muat Lagu Berikutnya")
+                                    Text(if (isLoadingMore) s.loading else s.loadNextSongs)
                                 }
                             }
                         }
@@ -272,6 +275,7 @@ fun BrowseDetailScreen(
     onOpenBrowse: (BrowseEndpoint) -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     var browseResult by remember(endpoint) { mutableStateOf<BrowseResult?>(null) }
     var isLoading by remember(endpoint) { mutableStateOf(true) }
 
@@ -294,10 +298,10 @@ fun BrowseDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = colors.textPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = colors.textPrimary)
             }
             Text(
-                text = browseResult?.title ?: "Jelajah",
+                text = browseResult?.title ?: s.exploreTitle,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary,
@@ -306,7 +310,7 @@ fun BrowseDetailScreen(
 
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                OrbiTuneLogoLoader(label = "Memuat kategori...")
+                OrbiTuneLogoLoader(label = s.loadingCategory)
             }
         } else {
             LazyColumn(
@@ -406,6 +410,7 @@ fun LocalPlaylistDetailScreen(
     onOpenAlbum: (String) -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     val playlist by libraryRepository.observePlaylist(playlistId).collectAsStateWithLifecycle(initialValue = null)
     val tracks by libraryRepository.observePlaylistTracks(playlistId).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -426,10 +431,10 @@ fun LocalPlaylistDetailScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = colors.textPrimary)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = colors.textPrimary)
                 }
                 Text(
-                    text = playlist?.name ?: "Playlist",
+                    text = playlist?.name ?: s.playlistNoun,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
@@ -439,7 +444,7 @@ fun LocalPlaylistDetailScreen(
                 onClick = { playlist?.let { onRequestRename(it.id, it.name) } },
                 modifier = Modifier.size(48.dp),
             ) {
-                Icon(Icons.Filled.Edit, contentDescription = "Ubah nama", tint = colors.accent)
+                Icon(Icons.Filled.Edit, contentDescription = s.renamePlaylistCd, tint = colors.accent)
             }
         }
 
@@ -460,7 +465,7 @@ fun LocalPlaylistDetailScreen(
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Putar (${tracks.size})")
+                        Text(formatLocalized(s.playCountFmt, tracks.size))
                     }
                     OutlinedButton(
                         onClick = { if (tracks.isNotEmpty()) onPlayQueue(tracks.shuffled(), 0) },
@@ -469,7 +474,7 @@ fun LocalPlaylistDetailScreen(
                     ) {
                         Icon(Icons.Filled.Shuffle, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Acak")
+                        Text(s.shuffle)
                     }
                 }
             }
@@ -490,7 +495,7 @@ fun LocalPlaylistDetailScreen(
                     extraActions = { dismiss ->
                         if (idx > 0) {
                             DropdownMenuItem(
-                                text = { Text("Geser ke atas") },
+                                text = { Text(s.moveUp) },
                                 leadingIcon = { Icon(Icons.Filled.ArrowUpward, contentDescription = null) },
                                 onClick = {
                                     dismiss()
@@ -500,7 +505,7 @@ fun LocalPlaylistDetailScreen(
                         }
                         if (idx < tracks.lastIndex) {
                             DropdownMenuItem(
-                                text = { Text("Geser ke bawah") },
+                                text = { Text(s.moveDown) },
                                 leadingIcon = { Icon(Icons.Filled.ArrowDownward, contentDescription = null) },
                                 onClick = {
                                     dismiss()
@@ -509,7 +514,7 @@ fun LocalPlaylistDetailScreen(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("Hapus dari playlist") },
+                            text = { Text(s.removeFromPlaylist) },
                             leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null) },
                             onClick = {
                                 dismiss()

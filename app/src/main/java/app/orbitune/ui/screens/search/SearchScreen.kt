@@ -63,6 +63,9 @@ import app.orbitune.data.db.LibraryRepository
 import app.orbitune.data.model.DownloadTaskState
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.toTrackOrNull
+import app.orbitune.i18n.AppStrings
+import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.i18n.formatLocalized
 import app.orbitune.ui.components.OrbiTuneLogoLoader
 import app.orbitune.ui.components.TrackListRow
 import app.orbitune.ui.theme.LocalOrbiTuneColors
@@ -78,12 +81,20 @@ import com.maxrave.kotlinytmusicscraper.models.YTItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class SearchCategory(val label: String, val filter: YouTube.SearchFilter) {
-    SONGS("Lagu", YouTube.SearchFilter.FILTER_SONG),
-    VIDEOS("Video", YouTube.SearchFilter.FILTER_VIDEO),
-    ALBUMS("Album", YouTube.SearchFilter.FILTER_ALBUM),
-    ARTISTS("Artis", YouTube.SearchFilter.FILTER_ARTIST),
-    PLAYLISTS("Playlist", YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST),
+enum class SearchCategory(val filter: YouTube.SearchFilter) {
+    SONGS(YouTube.SearchFilter.FILTER_SONG),
+    VIDEOS(YouTube.SearchFilter.FILTER_VIDEO),
+    ALBUMS(YouTube.SearchFilter.FILTER_ALBUM),
+    ARTISTS(YouTube.SearchFilter.FILTER_ARTIST),
+    PLAYLISTS(YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST);
+
+    fun label(s: AppStrings): String = when (this) {
+        SONGS -> s.searchCatSongs
+        VIDEOS -> s.searchCatVideos
+        ALBUMS -> s.searchCatAlbums
+        ARTISTS -> s.searchCatArtists
+        PLAYLISTS -> s.searchCatPlaylists
+    }
 }
 
 @Composable
@@ -107,6 +118,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -136,7 +148,7 @@ fun SearchScreen(
                     continuation = res.continuation
                 }
                 .onFailure {
-                    searchError = it.message ?: "Pencarian gagal"
+                    searchError = it.message ?: s.searchFailed
                 }
             isSearching = false
         }
@@ -167,7 +179,7 @@ fun SearchScreen(
             .testTag("search_screen"),
     ) {
         Text(
-            text = "Cari Musik",
+            text = s.searchTitle,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
@@ -177,7 +189,7 @@ fun SearchScreen(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Judul lagu, artis, album, playlist...") },
+            placeholder = { Text(s.searchPlaceholder) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -189,7 +201,7 @@ fun SearchScreen(
                             suggestions = null
                         },
                     ) {
-                        Icon(Icons.Filled.Clear, contentDescription = "Hapus teks")
+                        Icon(Icons.Filled.Clear, contentDescription = s.searchClearTextCd)
                     }
                 }
             },
@@ -226,7 +238,7 @@ fun SearchScreen(
                             executeSearch(submittedQuery, cat)
                         }
                     },
-                    label = { Text(cat.label) },
+                    label = { Text(cat.label(s)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = colors.accentSoft,
                         selectedLabelColor = colors.accent,
@@ -248,7 +260,7 @@ fun SearchScreen(
                             modifier = Modifier.fillMaxWidth().height(240.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            OrbiTuneLogoLoader(size = 64.dp, label = "Mencari \"$submittedQuery\"...")
+                            OrbiTuneLogoLoader(size = 64.dp, label = formatLocalized(s.searchingFmt, submittedQuery))
                         }
                     }
                 }
@@ -298,13 +310,13 @@ fun SearchScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Riwayat Pencarian",
+                                    text = s.searchHistoryTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary,
                                 )
                                 TextButton(onClick = { scope.launch { libraryRepository.clearSearchHistory() } }) {
-                                    Text("Hapus Semua", color = colors.accent)
+                                    Text(s.searchClearAll, color = colors.accent)
                                 }
                             }
                         }
@@ -328,7 +340,7 @@ fun SearchScreen(
                                     onClick = { scope.launch { libraryRepository.deleteSearchQuery(hq) } },
                                     modifier = Modifier.size(40.dp),
                                 ) {
-                                    Icon(Icons.Filled.Clear, contentDescription = "Hapus riwayat", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.Clear, contentDescription = s.searchDeleteHistoryCd, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -339,7 +351,7 @@ fun SearchScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "Ketik judul lagu, artis, album, atau playlist untuk mencari di YouTube Music.",
+                                    text = s.searchEmptyPrompt,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.textSecondary,
                                 )
@@ -360,7 +372,7 @@ fun SearchScreen(
                                 onClick = { executeSearch(submittedQuery) },
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
                             ) {
-                                Text("Coba Lagi")
+                                Text(s.retry)
                             }
                         }
                     }
@@ -373,7 +385,7 @@ fun SearchScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "Tidak ada hasil untuk \"$submittedQuery\".",
+                                text = formatLocalized(s.searchNoResultsFmt, submittedQuery),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary,
                             )
@@ -424,7 +436,7 @@ fun SearchScreen(
                                     enabled = !isLoadingMore,
                                     shape = RoundedCornerShape(16.dp),
                                 ) {
-                                    Text(if (isLoadingMore) "Memuat..." else "Muat Lebih Banyak")
+                                    Text(if (isLoadingMore) s.loading else s.loadMore)
                                 }
                             }
                         }
@@ -452,6 +464,7 @@ private fun SearchYTItemRow(
     onOpenPlaylist: (String) -> Unit,
 ) {
     val colors = LocalOrbiTuneColors.current
+    val s = LocalAppStrings.current
     val track = item.toTrackOrNull()
     if (track != null) {
         TrackListRow(
@@ -471,9 +484,9 @@ private fun SearchYTItemRow(
         )
     } else {
         val subtitle = when (item) {
-            is AlbumItem -> "Album • ${item.artists?.joinToString(", ") { it.name }.orEmpty()}"
-            is ArtistItem -> "Artis • ${item.subscribers ?: ""}".trimEnd(' ', '•')
-            is PlaylistItem -> "Playlist • ${item.author?.name ?: item.songCountText ?: ""}".trimEnd(' ', '•')
+            is AlbumItem -> "${s.albumNoun} • ${item.artists?.joinToString(", ") { it.name }.orEmpty()}"
+            is ArtistItem -> "${s.artistNoun} • ${item.subscribers ?: ""}".trimEnd(' ', '•')
+            is PlaylistItem -> "${s.playlistNoun} • ${item.author?.name ?: item.songCountText ?: ""}".trimEnd(' ', '•')
             else -> ""
         }
         Surface(
