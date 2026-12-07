@@ -4,6 +4,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import app.orbitune.data.model.AppThemeMode
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandStyle
+import app.orbitune.data.model.LandscapeLyricsSide
+import app.orbitune.data.model.PlayerFontPreset
+import app.orbitune.data.model.SeekBarStyle
 
 class AppStringsBuilder {
     var navHome: String = ""
@@ -293,6 +296,37 @@ class AppStringsBuilder {
     var backupReadFailed: String = ""
     var appInfoTitle: String = ""
     var appInfoSubtitle: String = ""
+
+    var customizePlayerTitle: String = ""
+    var customizePlayerCd: String = ""
+    var seekBarStyleTitle: String = ""
+    var seekBarClassic: String = ""
+    var seekBarWaveform: String = ""
+    var seekBarNeon: String = ""
+    var seekBarSegmented: String = ""
+    var playerFontTitle: String = ""
+    var fontDefaultLabel: String = ""
+    var fontCustomLabel: String = ""
+    var fontPickCustomAction: String = ""
+    var fontAssignToPresetAction: String = ""
+    var fontUsingFileFmt: String = ""
+    var fontFallbackNoticeFmt: String = ""
+    var fontInstalledBadge: String = ""
+    var fontPreviewSample: String = ""
+    var fontImportSuccessFmt: String = ""
+    var fontImportFailed: String = ""
+    var textWeightTitle: String = ""
+    var weightLight: String = ""
+    var weightNormal: String = ""
+    var weightMedium: String = ""
+    var weightSemiBold: String = ""
+    var weightBold: String = ""
+    var weightExtraBold: String = ""
+    var landscapeLyricsSideTitle: String = ""
+    var landscapeSideLeft: String = ""
+    var landscapeSideRight: String = ""
+    var bottomBlurTitle: String = ""
+    var bottomBlurDesc: String = ""
 
     fun build(): AppStrings = AppStrings(this)
 }
@@ -586,6 +620,37 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
     val appInfoTitle: String = b.appInfoTitle
     val appInfoSubtitle: String = b.appInfoSubtitle
 
+    val customizePlayerTitle: String = b.customizePlayerTitle
+    val customizePlayerCd: String = b.customizePlayerCd
+    val seekBarStyleTitle: String = b.seekBarStyleTitle
+    val seekBarClassic: String = b.seekBarClassic
+    val seekBarWaveform: String = b.seekBarWaveform
+    val seekBarNeon: String = b.seekBarNeon
+    val seekBarSegmented: String = b.seekBarSegmented
+    val playerFontTitle: String = b.playerFontTitle
+    val fontDefaultLabel: String = b.fontDefaultLabel
+    val fontCustomLabel: String = b.fontCustomLabel
+    val fontPickCustomAction: String = b.fontPickCustomAction
+    val fontAssignToPresetAction: String = b.fontAssignToPresetAction
+    val fontUsingFileFmt: String = b.fontUsingFileFmt
+    val fontFallbackNoticeFmt: String = b.fontFallbackNoticeFmt
+    val fontInstalledBadge: String = b.fontInstalledBadge
+    val fontPreviewSample: String = b.fontPreviewSample
+    val fontImportSuccessFmt: String = b.fontImportSuccessFmt
+    val fontImportFailed: String = b.fontImportFailed
+    val textWeightTitle: String = b.textWeightTitle
+    val weightLight: String = b.weightLight
+    val weightNormal: String = b.weightNormal
+    val weightMedium: String = b.weightMedium
+    val weightSemiBold: String = b.weightSemiBold
+    val weightBold: String = b.weightBold
+    val weightExtraBold: String = b.weightExtraBold
+    val landscapeLyricsSideTitle: String = b.landscapeLyricsSideTitle
+    val landscapeSideLeft: String = b.landscapeSideLeft
+    val landscapeSideRight: String = b.landscapeSideRight
+    val bottomBlurTitle: String = b.bottomBlurTitle
+    val bottomBlurDesc: String = b.bottomBlurDesc
+
     fun derive(block: AppStringsBuilder.() -> Unit): AppStrings =
         AppStringsBuilder().also { dst ->
             dst.navHome = navHome
@@ -861,6 +926,36 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
             dst.backupReadFailed = backupReadFailed
             dst.appInfoTitle = appInfoTitle
             dst.appInfoSubtitle = appInfoSubtitle
+            dst.customizePlayerTitle = customizePlayerTitle
+            dst.customizePlayerCd = customizePlayerCd
+            dst.seekBarStyleTitle = seekBarStyleTitle
+            dst.seekBarClassic = seekBarClassic
+            dst.seekBarWaveform = seekBarWaveform
+            dst.seekBarNeon = seekBarNeon
+            dst.seekBarSegmented = seekBarSegmented
+            dst.playerFontTitle = playerFontTitle
+            dst.fontDefaultLabel = fontDefaultLabel
+            dst.fontCustomLabel = fontCustomLabel
+            dst.fontPickCustomAction = fontPickCustomAction
+            dst.fontAssignToPresetAction = fontAssignToPresetAction
+            dst.fontUsingFileFmt = fontUsingFileFmt
+            dst.fontFallbackNoticeFmt = fontFallbackNoticeFmt
+            dst.fontInstalledBadge = fontInstalledBadge
+            dst.fontPreviewSample = fontPreviewSample
+            dst.fontImportSuccessFmt = fontImportSuccessFmt
+            dst.fontImportFailed = fontImportFailed
+            dst.textWeightTitle = textWeightTitle
+            dst.weightLight = weightLight
+            dst.weightNormal = weightNormal
+            dst.weightMedium = weightMedium
+            dst.weightSemiBold = weightSemiBold
+            dst.weightBold = weightBold
+            dst.weightExtraBold = weightExtraBold
+            dst.landscapeLyricsSideTitle = landscapeLyricsSideTitle
+            dst.landscapeSideLeft = landscapeSideLeft
+            dst.landscapeSideRight = landscapeSideRight
+            dst.bottomBlurTitle = bottomBlurTitle
+            dst.bottomBlurDesc = bottomBlurDesc
         }.apply(block).build()
 
     fun themeLabel(mode: AppThemeMode): String = when (mode) {
@@ -894,6 +989,33 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
         DynamicIslandStyle.GRADIENT_DUO -> islandStyleDuo
         DynamicIslandStyle.LIQUID_GLASS -> islandStyleGlass
         DynamicIslandStyle.VINYL_NEON -> islandStyleNeon
+    }
+
+    fun seekBarStyleLabel(style: SeekBarStyle): String = when (style) {
+        SeekBarStyle.CLASSIC_CAPSULE -> seekBarClassic
+        SeekBarStyle.WAVEFORM_BARS -> seekBarWaveform
+        SeekBarStyle.NEON_GLOW -> seekBarNeon
+        SeekBarStyle.SEGMENTED_DOTS -> seekBarSegmented
+    }
+
+    fun fontPresetLabel(preset: PlayerFontPreset): String = when (preset) {
+        PlayerFontPreset.SYSTEM_DEFAULT -> fontDefaultLabel
+        PlayerFontPreset.CUSTOM -> fontCustomLabel
+        else -> preset.defaultDisplayName
+    }
+
+    fun fontWeightLabel(weightLevel: Int): String = when {
+        weightLevel <= 350 -> weightLight
+        weightLevel <= 450 -> weightNormal
+        weightLevel <= 550 -> weightMedium
+        weightLevel <= 650 -> weightSemiBold
+        weightLevel <= 750 -> weightBold
+        else -> weightExtraBold
+    }
+
+    fun landscapeSideLabel(side: LandscapeLyricsSide): String = when (side) {
+        LandscapeLyricsSide.LEFT -> landscapeSideLeft
+        LandscapeLyricsSide.RIGHT -> landscapeSideRight
     }
 }
 

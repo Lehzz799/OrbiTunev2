@@ -63,11 +63,13 @@ import app.orbitune.data.backup.BackupManager
 import app.orbitune.data.model.AppThemeMode
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.EqualizerState
+import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.SleepTimerState
 import app.orbitune.data.prefs.OrbiTunePreferences
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.i18n.formatLocalized
+import app.orbitune.ui.components.NowPlayingCustomizerSections
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import kotlinx.coroutines.launch
 
@@ -116,6 +118,7 @@ internal fun SettingsSubpageHeader(
 fun ViewSettingsScreen(
     prefs: OrbiTunePreferences,
     themeMode: AppThemeMode,
+    nowPlayingConfig: NowPlayingConfig,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -198,6 +201,25 @@ fun ViewSettingsScreen(
                         )
                     }
                 }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = colors.divider)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = s.customizePlayerTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                NowPlayingCustomizerSections(
+                    prefs = prefs,
+                    config = nowPlayingConfig,
+                )
             }
         }
     }

@@ -96,6 +96,43 @@ enum class RepeatMode {
     ONE,
 }
 
+enum class SeekBarStyle {
+    CLASSIC_CAPSULE,
+    WAVEFORM_BARS,
+    NEON_GLOW,
+    SEGMENTED_DOTS,
+}
+
+enum class PlayerFontPreset(
+    val resKey: String?,
+    val defaultDisplayName: String,
+    val isSerifFamily: Boolean,
+) {
+    SYSTEM_DEFAULT(null, "Default", false),
+    SANSERIFFIC("sanseriffic", "Sanseriffic", false),
+    ROMAN_SERIF("roman_serif", "Roman Serif", true),
+    NEGARA_SERIF("negara_serif", "Negara Serif", true),
+    TRUEBO_SERIF("truebo_serif", "Truebo Serif", true),
+    URSA_SERIF("ursa_serif", "Ursa Serif", true),
+    CUSTOM(null, "Custom", false),
+}
+
+enum class LandscapeLyricsSide {
+    LEFT,
+    RIGHT,
+}
+
+@Serializable
+data class NowPlayingConfig(
+    val seekBarStyle: SeekBarStyle = SeekBarStyle.CLASSIC_CAPSULE,
+    val fontPreset: PlayerFontPreset = PlayerFontPreset.SYSTEM_DEFAULT,
+    val fontWeightLevel: Int = 600,
+    val customFontPath: String? = null,
+    val customFontName: String? = null,
+    val landscapeLyricsSide: LandscapeLyricsSide = LandscapeLyricsSide.RIGHT,
+    val bottomBlurEnabled: Boolean = true,
+)
+
 data class HomeShelf(
     val title: String,
     val items: List<YTItem>,

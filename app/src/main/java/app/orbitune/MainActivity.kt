@@ -43,6 +43,7 @@ import androidx.navigation.toRoute
 import app.orbitune.data.model.AppThemeMode
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandConfig
+import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.UserAccountState
 import app.orbitune.i18n.AppLanguage
@@ -53,6 +54,7 @@ import app.orbitune.ui.components.EqualizerBottomSheet
 import app.orbitune.ui.components.FloatingHotbar
 import app.orbitune.ui.components.MainTab
 import app.orbitune.ui.components.MiniPlayerBar
+import app.orbitune.ui.components.NowPlayingCustomizerBottomSheet
 import app.orbitune.ui.components.PlaylistNameDialog
 import app.orbitune.ui.components.QueueBottomSheet
 import app.orbitune.ui.components.SleepTimerBottomSheet
@@ -156,6 +158,7 @@ private fun OrbiTuneRoot(
     val audioQuality by app.prefs.audioQuality.collectAsStateWithLifecycle(initialValue = AudioQuality.HIGH)
     val accountState by app.prefs.accountState.collectAsStateWithLifecycle(initialValue = UserAccountState())
     val dynamicIslandConfig by app.prefs.dynamicIslandConfig.collectAsStateWithLifecycle(initialValue = DynamicIslandConfig())
+    val nowPlayingConfig by app.prefs.nowPlayingConfig.collectAsStateWithLifecycle(initialValue = NowPlayingConfig())
 
     val playerState by app.playbackManager.playerState.collectAsStateWithLifecycle()
     val lyricsState by app.playbackManager.lyricsState.collectAsStateWithLifecycle()
@@ -214,6 +217,7 @@ private fun OrbiTuneRoot(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showPlayerCustomizerSheet by remember { mutableStateOf(false) }
     var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamePlaylistTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
@@ -424,6 +428,7 @@ private fun OrbiTuneRoot(
                             ViewSettingsScreen(
                                 prefs = app.prefs,
                                 themeMode = themeMode,
+                                nowPlayingConfig = nowPlayingConfig,
                                 bottomContentPadding = bottomContentPadding,
                                 onBack = { navController.popBackStack() },
                             )
@@ -635,6 +640,8 @@ private fun OrbiTuneRoot(
             NowPlayingScreen(
                 playerState = playerState,
                 lyricsState = lyricsState,
+                nowPlayingConfig = nowPlayingConfig,
+                spectrumBands = spectrumBands,
                 isFavorite = currentId != null && currentId in favoriteIds,
                 isDownloaded = currentId != null && currentId in downloadedIds,
                 onClose = { showNowPlaying = false },
@@ -647,6 +654,7 @@ private fun OrbiTuneRoot(
                 onToggleFavorite = ::toggleFavoriteTrack,
                 onOpenFullLyrics = { showFullLyrics = true },
                 onOpenQueue = { showQueueSheet = true },
+                onOpenCustomizer = { showPlayerCustomizerSheet = true },
                 onDownloadTrack = { app.playbackManager.downloadTrack(it) },
                 onDeleteDownload = { app.playbackManager.deleteDownload(it) },
                 onAddToPlaylist = { playlistTargetTrack = it },
@@ -670,7 +678,9 @@ private fun OrbiTuneRoot(
             FullLyricsScreen(
                 playerState = playerState,
                 lyricsState = lyricsState,
+                nowPlayingConfig = nowPlayingConfig,
                 onSeekTo = { app.playbackManager.seekTo(it) },
+                onOpenCustomizer = { showPlayerCustomizerSheet = true },
                 onClose = { showFullLyrics = false },
             )
         }
@@ -707,6 +717,14 @@ private fun OrbiTuneRoot(
             onStartTimer = { mins, finish -> app.playbackManager.startSleepTimer(mins, finish) },
             onCancelTimer = { app.playbackManager.cancelSleepTimer() },
             onDismiss = { showSleepTimerSheet = false },
+        )
+    }
+
+    if (showPlayerCustomizerSheet) {
+        NowPlayingCustomizerBottomSheet(
+            prefs = app.prefs,
+            config = nowPlayingConfig,
+            onDismiss = { showPlayerCustomizerSheet = false },
         )
     }
 

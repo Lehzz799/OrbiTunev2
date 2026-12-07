@@ -14,6 +14,10 @@ import app.orbitune.data.model.AppThemeMode
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.model.DynamicIslandStyle
+import app.orbitune.data.model.LandscapeLyricsSide
+import app.orbitune.data.model.NowPlayingConfig
+import app.orbitune.data.model.PlayerFontPreset
+import app.orbitune.data.model.SeekBarStyle
 import app.orbitune.data.model.UserAccountState
 import app.orbitune.i18n.AppLanguage
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +47,13 @@ class OrbiTunePreferences(private val context: Context) {
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val EQ_BASS = intPreferencesKey("eq_bass")
         val EQ_BANDS_CSV = stringPreferencesKey("eq_bands_csv")
+        val NP_SEEKBAR_STYLE = stringPreferencesKey("np_seekbar_style")
+        val NP_FONT_PRESET = stringPreferencesKey("np_font_preset")
+        val NP_FONT_WEIGHT = intPreferencesKey("np_font_weight")
+        val NP_CUSTOM_FONT_PATH = stringPreferencesKey("np_custom_font_path")
+        val NP_CUSTOM_FONT_NAME = stringPreferencesKey("np_custom_font_name")
+        val NP_LANDSCAPE_LYRICS_SIDE = stringPreferencesKey("np_landscape_lyrics_side")
+        val NP_BOTTOM_BLUR = booleanPreferencesKey("np_bottom_blur")
     }
 
     val onboardingCompleted: Flow<Boolean> =
@@ -115,6 +126,31 @@ class OrbiTunePreferences(private val context: Context) {
             Triple(enabled, bass, bands)
         }
 
+    val nowPlayingConfig: Flow<NowPlayingConfig> =
+        context.dataStore.data.map { prefs ->
+            NowPlayingConfig(
+                seekBarStyle = runCatching {
+                    SeekBarStyle.valueOf(
+                        prefs[Keys.NP_SEEKBAR_STYLE] ?: SeekBarStyle.CLASSIC_CAPSULE.name,
+                    )
+                }.getOrDefault(SeekBarStyle.CLASSIC_CAPSULE),
+                fontPreset = runCatching {
+                    PlayerFontPreset.valueOf(
+                        prefs[Keys.NP_FONT_PRESET] ?: PlayerFontPreset.SYSTEM_DEFAULT.name,
+                    )
+                }.getOrDefault(PlayerFontPreset.SYSTEM_DEFAULT),
+                fontWeightLevel = (prefs[Keys.NP_FONT_WEIGHT] ?: 600).coerceIn(300, 800),
+                customFontPath = prefs[Keys.NP_CUSTOM_FONT_PATH]?.takeIf { it.isNotBlank() },
+                customFontName = prefs[Keys.NP_CUSTOM_FONT_NAME]?.takeIf { it.isNotBlank() },
+                landscapeLyricsSide = runCatching {
+                    LandscapeLyricsSide.valueOf(
+                        prefs[Keys.NP_LANDSCAPE_LYRICS_SIDE] ?: LandscapeLyricsSide.RIGHT.name,
+                    )
+                }.getOrDefault(LandscapeLyricsSide.RIGHT),
+                bottomBlurEnabled = prefs[Keys.NP_BOTTOM_BLUR] ?: true,
+            )
+        }
+
     suspend fun setOnboardingCompleted(done: Boolean) {
         context.dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
     }
@@ -177,6 +213,26 @@ class OrbiTunePreferences(private val context: Context) {
             it[Keys.EQ_ENABLED] = enabled
             it[Keys.EQ_BASS] = bassStrength
             it[Keys.EQ_BANDS_CSV] = bandLevels.joinToString(",")
+        }
+    }
+
+    suspend fun updateNowPlayingConfig(config: NowPlayingConfig) {
+        context.dataStore.edit {
+            it[Keys.NP_SEEKBAR_STYLE] = config.seekBarStyle.name
+            it[Keys.NP_FONT_PRESET] = config.fontPreset.name
+            it[Keys.NP_FONT_WEIGHT] = config.fontWeightLevel.coerceIn(300, 800)
+            if (!config.customFontPath.isNullOrBlank()) {
+                it[Keys.NP_CUSTOM_FONT_PATH] = config.customFontPath
+            } else {
+                it.remove(Keys.NP_CUSTOM_FONT_PATH)
+            }
+            if (!config.customFontName.isNullOrBlank()) {
+                it[Keys.NP_CUSTOM_FONT_NAME] = config.customFontName
+            } else {
+                it.remove(Keys.NP_CUSTOM_FONT_NAME)
+            }
+            it[Keys.NP_LANDSCAPE_LYRICS_SIDE] = config.landscapeLyricsSide.name
+            it[Keys.NP_BOTTOM_BLUR] = config.bottomBlurEnabled
         }
     }
 }

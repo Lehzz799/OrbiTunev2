@@ -8,6 +8,10 @@ import app.orbitune.ui.components.formatMillis
 import com.lehzz.lyrics.LyricsEngine
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import app.orbitune.data.model.LandscapeLyricsSide
+import app.orbitune.data.model.NowPlayingConfig
+import app.orbitune.data.model.PlayerFontPreset
+import app.orbitune.data.model.SeekBarStyle
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.formatLocalized
 import app.orbitune.i18n.stringsFor
@@ -48,6 +52,28 @@ class OrbiTuneUnitTest {
     }
 
     @Test
+    fun nowPlayingConfig_serializationAndPresetSlots_areValid() {
+        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        val config = NowPlayingConfig(
+            seekBarStyle = SeekBarStyle.WAVEFORM_BARS,
+            fontPreset = PlayerFontPreset.ROMAN_SERIF,
+            fontWeightLevel = 700,
+            customFontPath = "/data/user/0/app.orbitune/files/custom_fonts/test.otf",
+            customFontName = "TestFont",
+            landscapeLyricsSide = LandscapeLyricsSide.LEFT,
+            bottomBlurEnabled = true,
+        )
+        val decoded = json.decodeFromString<NowPlayingConfig>(json.encodeToString(config))
+        assertEquals(config, decoded)
+
+        val expectedBuiltins = listOf("Sanseriffic", "Roman Serif", "Negara Serif", "Truebo Serif", "Ursa Serif")
+        val builtinLabels = PlayerFontPreset.entries.map { it.defaultDisplayName }
+        expectedBuiltins.forEach { name ->
+            assertTrue("Missing built-in preset $name", name in builtinLabels)
+        }
+    }
+
+    @Test
     fun lyricsEngine_parsesEnhancedAndPlainLrc() {
         val enhancedLrc = "[00:12.00]<00:12.00>Hello <00:12.50>world"
         assertTrue(LyricsEngine.hasWordTimings(enhancedLrc))
@@ -69,10 +95,21 @@ class OrbiTuneUnitTest {
             assertTrue(s.settingsCategoryLanguage.isNotBlank())
             assertTrue(s.diOutsideEnabledTitle.isNotBlank())
             assertTrue(s.errorPlayAudio.isNotBlank())
+            assertTrue(s.customizePlayerTitle.isNotBlank())
+            assertTrue(s.seekBarStyleTitle.isNotBlank())
+            assertTrue(s.fontPreviewSample.isNotBlank())
+            assertTrue(s.textWeightTitle.isNotBlank())
+            assertTrue(s.landscapeLyricsSideTitle.isNotBlank())
+            assertTrue(s.bottomBlurTitle.isNotBlank())
+            SeekBarStyle.entries.forEach { assertTrue(s.seekBarStyleLabel(it).isNotBlank()) }
+            PlayerFontPreset.entries.forEach { assertTrue(s.fontPresetLabel(it).isNotBlank()) }
+            LandscapeLyricsSide.entries.forEach { assertTrue(s.landscapeSideLabel(it).isNotBlank()) }
             assertTrue(formatLocalized(s.librarySummaryFmt, 3, 2, 1).contains("3"))
             assertTrue(formatLocalized(s.backupExportedFmt, 5).contains("5"))
             assertTrue(formatLocalized(s.diScaleFmt, 110).contains("110"))
             assertTrue(formatLocalized(s.savedToNamedPlaylistToastFmt, "Mix").contains("Mix"))
+            assertTrue(formatLocalized(s.fontUsingFileFmt, "Custom.ttf").contains("Custom.ttf"))
+            assertTrue(formatLocalized(s.fontFallbackNoticeFmt, "roman_serif").contains("roman_serif"))
         }
         assertEquals(AppLanguage.INDONESIAN, AppLanguage.fromCode("unknown-xx"))
     }
