@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,6 +66,7 @@ fun SettingsScreen(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onOpenView: () -> Unit,
+    onOpenLyrics: () -> Unit,
     onOpenDynamicIsland: () -> Unit,
     onOpenQuality: () -> Unit,
     onOpenLanguage: () -> Unit,
@@ -125,7 +127,7 @@ fun SettingsScreen(
             }
         }
 
-        // Appearance & Overlay Group
+        // Appearance, Lyrics & Dynamic Island Group
         item {
             SettingsGroupCard {
                 SettingsCategoryRow(
@@ -135,6 +137,15 @@ fun SettingsScreen(
                     subtitle = s.themeLabel(themeMode),
                     testTag = "settings_category_view",
                     onClick = onOpenView,
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 64.dp))
+                SettingsCategoryRow(
+                    icon = Icons.Filled.Lyrics,
+                    iconTint = Color(0xFFFF375F),
+                    title = s.settingsCategoryLyrics,
+                    subtitle = s.lyricsSettingsDesc,
+                    testTag = "settings_category_lyrics",
+                    onClick = onOpenLyrics,
                 )
                 HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 64.dp))
                 SettingsCategoryRow(

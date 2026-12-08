@@ -121,8 +121,18 @@ object PlayerFontManager {
     fun hasFontAssetForPreset(context: Context, preset: PlayerFontPreset): Boolean {
         val key = preset.resKey ?: return preset == PlayerFontPreset.SYSTEM_DEFAULT
         if (findPresetOverrideFile(context, key) != null) return true
+        if (bundledFontResId(preset) != 0) return true
         val resId = context.resources.getIdentifier(key, "font", context.packageName)
         return resId != 0
+    }
+
+    private fun bundledFontResId(preset: PlayerFontPreset): Int = when (preset) {
+        PlayerFontPreset.SANSERIFFIC -> R.font.sanseriffic
+        PlayerFontPreset.ROMAN_SERIF -> R.font.roman_serif
+        PlayerFontPreset.NEGARA_SERIF -> R.font.negara_serif
+        PlayerFontPreset.TRUEBO_SERIF -> R.font.truebo_serif
+        PlayerFontPreset.URSA_SERIF -> R.font.ursa_serif
+        else -> 0
     }
 
     fun resolveFont(
@@ -177,11 +187,8 @@ object PlayerFontManager {
             PlayerFontPreset.URSA_SERIF -> {
                 val key = preset.resKey
                 val overrideFile = key?.let { findPresetOverrideFile(context, it) }
-                val resId = if (key != null) {
-                    context.resources.getIdentifier(key, "font", context.packageName)
-                } else {
-                    0
-                }
+                val resId = bundledFontResId(preset).takeIf { it != 0 }
+                    ?: if (key != null) context.resources.getIdentifier(key, "font", context.packageName) else 0
                 val fromOverride = overrideFile?.let { file ->
                     runCatching { Typeface.createFromFile(file) }.getOrNull()
                 }

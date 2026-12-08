@@ -42,8 +42,9 @@ fun StyledPlayerSeekBar(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
     accentColor: Color = SilverBlueGlow,
+    inkColor: Color = Color.White,
     interactive: Boolean = true,
-    barHeight: Dp = 36.dp,
+    barHeight: Dp = 32.dp,
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
     val baseFraction = (positionMs.coerceIn(0L, safeDuration).toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
@@ -88,7 +89,7 @@ fun StyledPlayerSeekBar(
 
     val animatedFraction by animateFloatAsState(
         targetValue = displayFraction,
-        animationSpec = tween(durationMillis = if (isDragging) 0 else 120),
+        animationSpec = tween(durationMillis = if (isDragging) 0 else 100),
         label = "seekbar_frac",
     )
 
@@ -111,30 +112,31 @@ fun StyledPlayerSeekBar(
                     val trackH = if (isDragging) 7.dp.toPx() else 5.dp.toPx()
                     val r = CornerRadius(trackH / 2f, trackH / 2f)
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.22f),
+                        color = inkColor.copy(alpha = 0.22f),
                         topLeft = Offset(0f, cy - trackH / 2f),
                         size = Size(w, trackH),
                         cornerRadius = r,
                     )
                     if (progressX > 1f) {
                         drawRoundRect(
-                            color = Color.White,
+                            color = inkColor.copy(alpha = 0.90f),
                             topLeft = Offset(0f, cy - trackH / 2f),
                             size = Size(progressX, trackH),
                             cornerRadius = r,
                         )
                     }
-                    val thumbRadius = if (isDragging) 9.dp.toPx() else 6.5.dp.toPx()
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.25f),
-                        radius = thumbRadius * 1.55f,
-                        center = Offset(progressX, cy),
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = thumbRadius,
-                        center = Offset(progressX, cy),
-                    )
+                    if (isDragging) {
+                        drawCircle(
+                            color = inkColor.copy(alpha = 0.22f),
+                            radius = 10.dp.toPx(),
+                            center = Offset(progressX, cy),
+                        )
+                        drawCircle(
+                            color = inkColor,
+                            radius = 6.5.dp.toPx(),
+                            center = Offset(progressX, cy),
+                        )
+                    }
                 }
 
                 SeekBarStyle.WAVEFORM_BARS -> {
@@ -157,13 +159,13 @@ fun StyledPlayerSeekBar(
                         val isPassed = barFrac <= animatedFraction
                         val isCurrent = abs(barFrac - animatedFraction) < (1f / barCount)
                         val barColor = when {
-                            isCurrent -> Color.White
-                            isPassed -> Color.White.copy(alpha = 0.92f)
-                            else -> Color.White.copy(alpha = 0.26f)
+                            isCurrent -> inkColor
+                            isPassed -> inkColor.copy(alpha = 0.90f)
+                            else -> inkColor.copy(alpha = 0.24f)
                         }
                         if (isCurrent) {
                             drawRoundRect(
-                                color = accentColor.copy(alpha = 0.4f),
+                                color = accentColor.copy(alpha = 0.36f),
                                 topLeft = Offset(centerX - barW * 0.9f, cy - barH * 0.56f),
                                 size = Size(barW * 1.8f, barH * 1.12f),
                                 cornerRadius = CornerRadius(barW, barW),
@@ -182,16 +184,15 @@ fun StyledPlayerSeekBar(
                     val trackH = if (isDragging) 8.dp.toPx() else 6.dp.toPx()
                     val r = CornerRadius(trackH / 2f, trackH / 2f)
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.16f),
+                        color = inkColor.copy(alpha = 0.16f),
                         topLeft = Offset(0f, cy - trackH / 2f),
                         size = Size(w, trackH),
                         cornerRadius = r,
                     )
                     if (progressX > 2f) {
-                        // Outer soft neon halo
                         drawRoundRect(
                             brush = Brush.horizontalGradient(
-                                colors = listOf(accentColor.copy(alpha = 0.42f), Color.White.copy(alpha = 0.55f)),
+                                colors = listOf(accentColor.copy(alpha = 0.42f), inkColor.copy(alpha = 0.55f)),
                                 startX = 0f,
                                 endX = progressX,
                             ),
@@ -201,7 +202,7 @@ fun StyledPlayerSeekBar(
                         )
                         drawRoundRect(
                             brush = Brush.horizontalGradient(
-                                colors = listOf(accentColor, Color.White),
+                                colors = listOf(accentColor, inkColor),
                                 startX = 0f,
                                 endX = progressX,
                             ),
@@ -210,14 +211,14 @@ fun StyledPlayerSeekBar(
                             cornerRadius = r,
                         )
                     }
-                    val thumbR = if (isDragging) 9.dp.toPx() else 7.dp.toPx()
+                    val thumbR = if (isDragging) 9.dp.toPx() else 6.5.dp.toPx()
                     drawCircle(
-                        color = accentColor.copy(alpha = 0.42f),
-                        radius = thumbR * 1.85f,
+                        color = accentColor.copy(alpha = 0.40f),
+                        radius = thumbR * 1.75f,
                         center = Offset(progressX, cy),
                     )
                     drawCircle(
-                        color = Color.White,
+                        color = inkColor,
                         radius = thumbR,
                         center = Offset(progressX, cy),
                     )
@@ -237,9 +238,9 @@ fun StyledPlayerSeekBar(
                         val segH = if (activeNow) activeH * 1.35f else if (passed) activeH else inactiveH
                         drawRoundRect(
                             color = when {
-                                activeNow -> Color.White
-                                passed -> Color.White.copy(alpha = 0.9f)
-                                else -> Color.White.copy(alpha = 0.25f)
+                                activeNow -> inkColor
+                                passed -> inkColor.copy(alpha = 0.90f)
+                                else -> inkColor.copy(alpha = 0.25f)
                             },
                             topLeft = Offset(x, cy - segH / 2f),
                             size = Size(segW, segH),

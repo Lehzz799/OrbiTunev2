@@ -3,25 +3,47 @@ package app.orbitune.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import app.orbitune.MainActivity
 import app.orbitune.OrbiTuneApp
+import app.orbitune.R
+import app.orbitune.data.model.RepeatMode
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.util.concurrent.CopyOnWriteArrayList
 
 class OrbiTunePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
+    private var overrideMediaMetadata: MediaMetadata? = null
+    private val sessionListeners = CopyOnWriteArrayList<Player.Listener>()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -66,6 +88,20 @@ class OrbiTunePlaybackService : MediaSessionService() {
         })
 
         val forwardingPlayer = object : ForwardingPlayer(player) {
+            override fun addListener(listener: Player.Listener) {
+                sessionListeners.addIfAbsent(listener)
+                super.addListener(listener)
+            }
+
+            override fun removeListener(listener: Player.Listener) {
+                sessionListeners.remove(listener)
+                super.removeListener(listener)
+            }
+
+            override fun getMediaMetadata(): MediaMetadata {
+                return overrideMediaMetadata ?: super.getMediaMetadata()
+            }
+
             override fun isCommandAvailable(command: Int): Boolean {
                 val pm = app?.takeIf { it.isInitialized }?.playbackManager
                 return when (command) {
@@ -124,9 +160,185 @@ class OrbiTunePlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+            ): MediaSession.ConnectionResult {
+                val defaultResult = super.onConnect(session, controller)
+                val availableSessionCommands = defaultResult.availableSessionCommands.buildUpon()
+                    .add(SessionCommand(CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(availableSessionCommands)
+                    .setAvailablePlayerCommands(defaultResult.availablePlayerCommands)
+                    .build()
+            }
+
+            override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+                super.onPostConnect(session, controller)
+                if (app != null && app.isInitialized) {
+                    val ps = app.playbackManager.playerState.value
+                    val tid = ps.currentTrack?.id
+                    val isFav = tid != null &&
+                        app.playbackManager.isTrackFavorite(tid)
+                    session.setCustomLayout(
+                        controller,
+                        buildNotificationButtons(
+                            app = app,
+                            shuffleEnabled = ps.shuffleEnabled,
+                            repeatMode = ps.repeatMode,
+                            isFavorite = isFav,
+                        ),
+                    )
+                }
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle,
+            ): ListenableFuture<SessionResult> {
+                if (app != null && app.isInitialized) {
+                    when (customCommand.customAction) {
+                        CMD_TOGGLE_SHUFFLE -> app.playbackManager.toggleShuffle()
+                        CMD_CYCLE_REPEAT -> app.playbackManager.cycleRepeat()
+                        CMD_TOGGLE_FAVORITE -> {
+                            val track = app.playbackManager.playerState.value.currentTrack
+                            if (track != null) {
+                                serviceScope.launch {
+                                    val isNowFav = app.libraryRepository.toggleFavorite(track)
+                                    if (!track.isLocal && !app.ytManager.youtube.cookie.isNullOrBlank()) {
+                                        app.ytManager.setLiked(track.id, isNowFav)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+        }
+
         mediaSession = MediaSession.Builder(this, forwardingPlayer)
             .setSessionActivity(sessionPendingIntent)
+            .setCallback(sessionCallback)
             .build()
+
+        if (app != null && app.isInitialized) {
+            observeNotificationAndLockScreenState(app)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun observeNotificationAndLockScreenState(app: OrbiTuneApp) {
+        serviceScope.launch {
+            combine(
+                app.playbackManager.playerState,
+                app.libraryRepository.favorites,
+                app.currentStrings,
+            ) { ps, favs, _ ->
+                val fav = ps.currentTrack?.id?.let { tid -> favs.any { it.id == tid } } == true
+                Triple(ps.shuffleEnabled, ps.repeatMode, fav)
+            }.collect { (shuffle, repeat, fav) ->
+                mediaSession?.setCustomLayout(
+                    buildNotificationButtons(app, shuffle, repeat, fav),
+                )
+            }
+        }
+
+        serviceScope.launch {
+            var lastMetadataKey = ""
+            combine(
+                app.playbackManager.playerState,
+                app.playbackManager.lyricsState,
+                app.prefs.nowPlayingConfig,
+            ) { ps, ls, cfg ->
+                Triple(ps, ls, cfg)
+            }.collect { (ps, ls, cfg) ->
+                val track = ps.currentTrack
+                if (track == null) {
+                    overrideMediaMetadata = null
+                    lastMetadataKey = ""
+                    return@collect
+                }
+                val activeLine = ls.lines.getOrNull(ls.activeLineIndex)
+                val showLyric = cfg.lockScreenLyricsEnabled &&
+                    ps.isPlaying &&
+                    ls.trackId == track.id &&
+                    activeLine != null &&
+                    activeLine.text.isNotBlank()
+
+                val artistOrLyric = if (showLyric) {
+                    val tr = activeLine?.translatedText?.takeIf { cfg.lyricsTranslationEnabled && it.isNotBlank() }
+                    if (tr != null) "${activeLine!!.text} • $tr" else activeLine!!.text
+                } else {
+                    track.artist
+                }
+
+                val key = "${track.id}|$showLyric|$artistOrLyric"
+                if (key == lastMetadataKey) return@collect
+                lastMetadataKey = key
+
+                val meta = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(artistOrLyric)
+                    .setSubtitle(if (showLyric) track.artist else track.album)
+                    .setAlbumTitle(track.album)
+                    .apply {
+                        if (track.thumbnailUrl.isNotBlank()) {
+                            setArtworkUri(Uri.parse(track.thumbnailUrl))
+                        }
+                    }
+                    .build()
+
+                overrideMediaMetadata = meta
+                sessionListeners.forEach { listener ->
+                    listener.onMediaMetadataChanged(meta)
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun buildNotificationButtons(
+        app: OrbiTuneApp,
+        shuffleEnabled: Boolean,
+        repeatMode: RepeatMode,
+        isFavorite: Boolean,
+    ): List<CommandButton> {
+        val strings = app.currentStrings.value
+
+        val shuffleIcon = if (shuffleEnabled) R.drawable.ic_notif_shuffle_on else R.drawable.ic_notif_shuffle
+        val repeatIcon = when (repeatMode) {
+            RepeatMode.OFF -> R.drawable.ic_notif_repeat
+            RepeatMode.ALL -> R.drawable.ic_notif_repeat_on
+            RepeatMode.ONE -> R.drawable.ic_notif_repeat_one
+        }
+        val favIcon = if (isFavorite) R.drawable.ic_notif_favorite else R.drawable.ic_notif_favorite_border
+
+        val shuffleBtn = CommandButton.Builder()
+            .setSessionCommand(SessionCommand(CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
+            .setIconResId(shuffleIcon)
+            .setDisplayName(strings.notifShuffle)
+            .build()
+
+        val repeatBtn = CommandButton.Builder()
+            .setSessionCommand(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
+            .setIconResId(repeatIcon)
+            .setDisplayName(strings.notifRepeat)
+            .build()
+
+        val favBtn = CommandButton.Builder()
+            .setSessionCommand(SessionCommand(CMD_TOGGLE_FAVORITE, Bundle.EMPTY))
+            .setIconResId(favIcon)
+            .setDisplayName(strings.notifFavorite)
+            .build()
+
+        return listOf(shuffleBtn, repeatBtn, favBtn)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -141,11 +353,18 @@ class OrbiTunePlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         mediaSession?.run {
             player.release()
             release()
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    companion object {
+        const val CMD_TOGGLE_SHUFFLE = "app.orbitune.action.TOGGLE_SHUFFLE"
+        const val CMD_CYCLE_REPEAT = "app.orbitune.action.CYCLE_REPEAT"
+        const val CMD_TOGGLE_FAVORITE = "app.orbitune.action.TOGGLE_FAVORITE"
     }
 }

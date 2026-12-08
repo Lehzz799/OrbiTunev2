@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Info
@@ -44,11 +45,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.orbitune.data.model.EqualizerState
+import app.orbitune.data.model.RecapUiState
 import app.orbitune.data.model.SleepTimerState
 import app.orbitune.data.model.UserAccountState
 import app.orbitune.data.prefs.OrbiTunePreferences
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.i18n.formatLocalized
 import app.orbitune.ui.screens.settings.SettingsCategoryRow
 import app.orbitune.ui.screens.settings.SettingsGroupCard
 import app.orbitune.ui.theme.LocalOrbiTuneColors
@@ -62,7 +65,9 @@ fun AccountScreen(
     appLanguage: AppLanguage,
     eqState: EqualizerState,
     sleepTimerState: SleepTimerState,
+    recapState: RecapUiState,
     bottomContentPadding: Dp,
+    onOpenRecap: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenYouTubeLogin: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -82,6 +87,16 @@ fun AccountScreen(
         accountState.email.ifBlank { s.ytAccountSyncActive }
     } else {
         s.guestEmail
+    }
+
+    val totalMinutes = (recapState.totalListeningMs / 60_000L).toInt().coerceAtLeast(0)
+    val recapQuickSummary = if (recapState.totalPlays > 0) {
+        val h = totalMinutes / 60
+        val m = totalMinutes % 60
+        val timeText = if (h > 0) formatLocalized(s.hoursMinutesFmt, h, m) else "$m ${s.minutesShortLabel}"
+        "$timeText • ${formatLocalized(s.playsShortFmt, recapState.totalPlays)}"
+    } else {
+        s.recapSubtitle
     }
 
     LazyColumn(
@@ -177,6 +192,20 @@ fun AccountScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Recap & Statistics Entry Card
+        item {
+            SettingsGroupCard {
+                SettingsCategoryRow(
+                    icon = Icons.Filled.BarChart,
+                    iconTint = Color(0xFFFF9F0A),
+                    title = s.recapTitle,
+                    subtitle = recapQuickSummary,
+                    testTag = "account_recap_button",
+                    onClick = onOpenRecap,
+                )
             }
         }
 

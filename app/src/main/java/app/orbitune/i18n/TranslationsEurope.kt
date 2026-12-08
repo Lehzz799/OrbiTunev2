@@ -125,6 +125,15 @@ val FrenchStrings = EnglishStrings.derive {
     landscapeSideRight = "Infos à gauche • Paroles à droite"
     bottomBlurTitle = "Flou en bas de l'écran"
     bottomBlurDesc = "Léger effet flouté en bas du lecteur et des paroles"
+    settingsCategoryLyrics = "Paroles"
+    mainTextSizeTitle = "Taille du texte principal"
+    lyricTextSizeTitle = "Taille des paroles"
+    translateLyricsTitle = "Traduire les paroles"
+    lockScreenLyricsTitle = "Paroles sur l'écran verrouillé"
+    recapTitle = "Récap & Statistiques"
+    notifShuffle = "Aléatoire"
+    notifRepeat = "Répéter"
+    notifFavorite = "Favori"
 }
 
 val GermanStrings = EnglishStrings.derive {
@@ -252,6 +261,15 @@ val GermanStrings = EnglishStrings.derive {
     landscapeSideRight = "Info links • Text rechts"
     bottomBlurTitle = "Unterer Weichzeichner"
     bottomBlurDesc = "Sanfter Unschärfe-Effekt am unteren Rand"
+    settingsCategoryLyrics = "Songtexte"
+    mainTextSizeTitle = "Haupttextgröße"
+    lyricTextSizeTitle = "Songtext-Größe"
+    translateLyricsTitle = "Songtext übersetzen"
+    lockScreenLyricsTitle = "Songtexte auf Sperrbildschirm"
+    recapTitle = "Rückblick & Statistik"
+    notifShuffle = "Zufall"
+    notifRepeat = "Wiederholen"
+    notifFavorite = "Favorit"
 }
 
 val ItalianStrings = EnglishStrings.derive {
@@ -350,6 +368,15 @@ val ItalianStrings = EnglishStrings.derive {
     landscapeSideRight = "Info a sinistra • Testo a destra"
     bottomBlurTitle = "Sfocatura Inferiore"
     bottomBlurDesc = "Sfocatura morbida nella parte inferiore di player e testi"
+    settingsCategoryLyrics = "Testi"
+    mainTextSizeTitle = "Dimensione Testo Principale"
+    lyricTextSizeTitle = "Dimensione Testi"
+    translateLyricsTitle = "Traduci Testi"
+    lockScreenLyricsTitle = "Testi su Schermata di Blocco"
+    recapTitle = "Riepilogo e Statistiche"
+    notifShuffle = "Casuale"
+    notifRepeat = "Ripeti"
+    notifFavorite = "Preferito"
 }
 
 val RussianStrings = EnglishStrings.derive {
@@ -480,6 +507,15 @@ val RussianStrings = EnglishStrings.derive {
     landscapeSideRight = "Инфо слева • Текст справа"
     bottomBlurTitle = "Размытие внизу экрана"
     bottomBlurDesc = "Мягкое размытие в нижней части плеера и текста"
+    settingsCategoryLyrics = "Текст песни"
+    mainTextSizeTitle = "Размер основного текста"
+    lyricTextSizeTitle = "Размер текста песен"
+    translateLyricsTitle = "Перевести текст песни"
+    lockScreenLyricsTitle = "Текст на экране блокировки"
+    recapTitle = "Итоги и статистика"
+    notifShuffle = "Перемешать"
+    notifRepeat = "Повтор"
+    notifFavorite = "Избранное"
 }
 
 val TurkishStrings = EnglishStrings.derive {
@@ -606,4 +642,13 @@ val TurkishStrings = EnglishStrings.derive {
     landscapeSideRight = "Bilgi Solda • Sözler Sağda"
     bottomBlurTitle = "Alt Bulanıklık Efekti"
     bottomBlurDesc = "Oynatıcı ve sözlerin altında yumuşak bulanıklık"
+    settingsCategoryLyrics = "Şarkı Sözleri"
+    mainTextSizeTitle = "Ana Metin Boyutu"
+    lyricTextSizeTitle = "Söz Metin Boyutu"
+    translateLyricsTitle = "Sözleri Çevir"
+    lockScreenLyricsTitle = "Kilit Ekranında Sözler"
+    recapTitle = "Özet ve İstatistikler"
+    notifShuffle = "Karıştır"
+    notifRepeat = "Tekrarla"
+    notifFavorite = "Favori"
 }

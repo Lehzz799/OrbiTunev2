@@ -2,9 +2,11 @@ package app.orbitune.i18n
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.orbitune.data.model.AppThemeMode
+import app.orbitune.data.model.AppearancePreset
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandStyle
 import app.orbitune.data.model.LandscapeLyricsSide
+import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.SeekBarStyle
 
@@ -327,6 +329,72 @@ class AppStringsBuilder {
     var landscapeSideRight: String = ""
     var bottomBlurTitle: String = ""
     var bottomBlurDesc: String = ""
+
+    var settingsCategoryLyrics: String = ""
+    var lyricsSettingsDesc: String = ""
+    var mainTextSizeTitle: String = ""
+    var lyricTextSizeTitle: String = ""
+    var textSizeFmt: String = ""
+    var translateLyricsTitle: String = ""
+    var translateLyricsDesc: String = ""
+    var translationTargetLangTitle: String = ""
+    var romanizationTitle: String = ""
+    var romanizationDesc: String = ""
+    var translatingLyrics: String = ""
+    var syncOffsetTitle: String = ""
+    var syncOffsetFmt: String = ""
+    var resetOffset: String = ""
+    var lockScreenLyricsTitle: String = ""
+    var lockScreenLyricsDesc: String = ""
+    var coverStyleTitle: String = ""
+    var coverStyleFullBleed: String = ""
+    var coverStyleClassicCard: String = ""
+    var appearancePresetsTitle: String = ""
+    var presetMinimalLight: String = ""
+    var presetAmoledDark: String = ""
+    var presetSerifClassic: String = ""
+    var presetResetDefault: String = ""
+    var tapToSelectOption: String = ""
+
+    var wifiQualityTitle: String = ""
+    var cellularQualityTitle: String = ""
+    var crossfadeTitle: String = ""
+    var crossfadeDesc: String = ""
+    var crossfadeOff: String = ""
+    var crossfadeSecFmt: String = ""
+    var normalizationTitle: String = ""
+    var normalizationDesc: String = ""
+    var volumeCd: String = ""
+    var bluetoothAudio: String = ""
+    var deviceSpeaker: String = ""
+
+    var shareSongLink: String = ""
+    var shareLyricCard: String = ""
+    var selectLyricsPrompt: String = ""
+    var selectLyricsHintFmt: String = ""
+    var includeTranslationToggle: String = ""
+    var generateAndShareCard: String = ""
+    var cardExportFailed: String = ""
+
+    var recapTitle: String = ""
+    var recapSubtitle: String = ""
+    var recapListeningTime: String = ""
+    var recapTotalPlays: String = ""
+    var recapUniqueTracks: String = ""
+    var recapStreakDaysFmt: String = ""
+    var recapTopSongs: String = ""
+    var recapTopArtists: String = ""
+    var recapWeeklyActivity: String = ""
+    var recapShareCard: String = ""
+    var recapResetStats: String = ""
+    var recapEmpty: String = ""
+    var minutesShortLabel: String = ""
+    var hoursMinutesFmt: String = ""
+    var playsShortFmt: String = ""
+
+    var notifShuffle: String = ""
+    var notifRepeat: String = ""
+    var notifFavorite: String = ""
 
     fun build(): AppStrings = AppStrings(this)
 }
@@ -651,6 +719,72 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
     val bottomBlurTitle: String = b.bottomBlurTitle
     val bottomBlurDesc: String = b.bottomBlurDesc
 
+    val settingsCategoryLyrics: String = b.settingsCategoryLyrics
+    val lyricsSettingsDesc: String = b.lyricsSettingsDesc
+    val mainTextSizeTitle: String = b.mainTextSizeTitle
+    val lyricTextSizeTitle: String = b.lyricTextSizeTitle
+    val textSizeFmt: String = b.textSizeFmt
+    val translateLyricsTitle: String = b.translateLyricsTitle
+    val translateLyricsDesc: String = b.translateLyricsDesc
+    val translationTargetLangTitle: String = b.translationTargetLangTitle
+    val romanizationTitle: String = b.romanizationTitle
+    val romanizationDesc: String = b.romanizationDesc
+    val translatingLyrics: String = b.translatingLyrics
+    val syncOffsetTitle: String = b.syncOffsetTitle
+    val syncOffsetFmt: String = b.syncOffsetFmt
+    val resetOffset: String = b.resetOffset
+    val lockScreenLyricsTitle: String = b.lockScreenLyricsTitle
+    val lockScreenLyricsDesc: String = b.lockScreenLyricsDesc
+    val coverStyleTitle: String = b.coverStyleTitle
+    val coverStyleFullBleed: String = b.coverStyleFullBleed
+    val coverStyleClassicCard: String = b.coverStyleClassicCard
+    val appearancePresetsTitle: String = b.appearancePresetsTitle
+    val presetMinimalLight: String = b.presetMinimalLight
+    val presetAmoledDark: String = b.presetAmoledDark
+    val presetSerifClassic: String = b.presetSerifClassic
+    val presetResetDefault: String = b.presetResetDefault
+    val tapToSelectOption: String = b.tapToSelectOption
+
+    val wifiQualityTitle: String = b.wifiQualityTitle
+    val cellularQualityTitle: String = b.cellularQualityTitle
+    val crossfadeTitle: String = b.crossfadeTitle
+    val crossfadeDesc: String = b.crossfadeDesc
+    val crossfadeOff: String = b.crossfadeOff
+    val crossfadeSecFmt: String = b.crossfadeSecFmt
+    val normalizationTitle: String = b.normalizationTitle
+    val normalizationDesc: String = b.normalizationDesc
+    val volumeCd: String = b.volumeCd
+    val bluetoothAudio: String = b.bluetoothAudio
+    val deviceSpeaker: String = b.deviceSpeaker
+
+    val shareSongLink: String = b.shareSongLink
+    val shareLyricCard: String = b.shareLyricCard
+    val selectLyricsPrompt: String = b.selectLyricsPrompt
+    val selectLyricsHintFmt: String = b.selectLyricsHintFmt
+    val includeTranslationToggle: String = b.includeTranslationToggle
+    val generateAndShareCard: String = b.generateAndShareCard
+    val cardExportFailed: String = b.cardExportFailed
+
+    val recapTitle: String = b.recapTitle
+    val recapSubtitle: String = b.recapSubtitle
+    val recapListeningTime: String = b.recapListeningTime
+    val recapTotalPlays: String = b.recapTotalPlays
+    val recapUniqueTracks: String = b.recapUniqueTracks
+    val recapStreakDaysFmt: String = b.recapStreakDaysFmt
+    val recapTopSongs: String = b.recapTopSongs
+    val recapTopArtists: String = b.recapTopArtists
+    val recapWeeklyActivity: String = b.recapWeeklyActivity
+    val recapShareCard: String = b.recapShareCard
+    val recapResetStats: String = b.recapResetStats
+    val recapEmpty: String = b.recapEmpty
+    val minutesShortLabel: String = b.minutesShortLabel
+    val hoursMinutesFmt: String = b.hoursMinutesFmt
+    val playsShortFmt: String = b.playsShortFmt
+
+    val notifShuffle: String = b.notifShuffle
+    val notifRepeat: String = b.notifRepeat
+    val notifFavorite: String = b.notifFavorite
+
     fun derive(block: AppStringsBuilder.() -> Unit): AppStrings =
         AppStringsBuilder().also { dst ->
             dst.navHome = navHome
@@ -956,6 +1090,67 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
             dst.landscapeSideRight = landscapeSideRight
             dst.bottomBlurTitle = bottomBlurTitle
             dst.bottomBlurDesc = bottomBlurDesc
+            dst.settingsCategoryLyrics = settingsCategoryLyrics
+            dst.lyricsSettingsDesc = lyricsSettingsDesc
+            dst.mainTextSizeTitle = mainTextSizeTitle
+            dst.lyricTextSizeTitle = lyricTextSizeTitle
+            dst.textSizeFmt = textSizeFmt
+            dst.translateLyricsTitle = translateLyricsTitle
+            dst.translateLyricsDesc = translateLyricsDesc
+            dst.translationTargetLangTitle = translationTargetLangTitle
+            dst.romanizationTitle = romanizationTitle
+            dst.romanizationDesc = romanizationDesc
+            dst.translatingLyrics = translatingLyrics
+            dst.syncOffsetTitle = syncOffsetTitle
+            dst.syncOffsetFmt = syncOffsetFmt
+            dst.resetOffset = resetOffset
+            dst.lockScreenLyricsTitle = lockScreenLyricsTitle
+            dst.lockScreenLyricsDesc = lockScreenLyricsDesc
+            dst.coverStyleTitle = coverStyleTitle
+            dst.coverStyleFullBleed = coverStyleFullBleed
+            dst.coverStyleClassicCard = coverStyleClassicCard
+            dst.appearancePresetsTitle = appearancePresetsTitle
+            dst.presetMinimalLight = presetMinimalLight
+            dst.presetAmoledDark = presetAmoledDark
+            dst.presetSerifClassic = presetSerifClassic
+            dst.presetResetDefault = presetResetDefault
+            dst.tapToSelectOption = tapToSelectOption
+            dst.wifiQualityTitle = wifiQualityTitle
+            dst.cellularQualityTitle = cellularQualityTitle
+            dst.crossfadeTitle = crossfadeTitle
+            dst.crossfadeDesc = crossfadeDesc
+            dst.crossfadeOff = crossfadeOff
+            dst.crossfadeSecFmt = crossfadeSecFmt
+            dst.normalizationTitle = normalizationTitle
+            dst.normalizationDesc = normalizationDesc
+            dst.volumeCd = volumeCd
+            dst.bluetoothAudio = bluetoothAudio
+            dst.deviceSpeaker = deviceSpeaker
+            dst.shareSongLink = shareSongLink
+            dst.shareLyricCard = shareLyricCard
+            dst.selectLyricsPrompt = selectLyricsPrompt
+            dst.selectLyricsHintFmt = selectLyricsHintFmt
+            dst.includeTranslationToggle = includeTranslationToggle
+            dst.generateAndShareCard = generateAndShareCard
+            dst.cardExportFailed = cardExportFailed
+            dst.recapTitle = recapTitle
+            dst.recapSubtitle = recapSubtitle
+            dst.recapListeningTime = recapListeningTime
+            dst.recapTotalPlays = recapTotalPlays
+            dst.recapUniqueTracks = recapUniqueTracks
+            dst.recapStreakDaysFmt = recapStreakDaysFmt
+            dst.recapTopSongs = recapTopSongs
+            dst.recapTopArtists = recapTopArtists
+            dst.recapWeeklyActivity = recapWeeklyActivity
+            dst.recapShareCard = recapShareCard
+            dst.recapResetStats = recapResetStats
+            dst.recapEmpty = recapEmpty
+            dst.minutesShortLabel = minutesShortLabel
+            dst.hoursMinutesFmt = hoursMinutesFmt
+            dst.playsShortFmt = playsShortFmt
+            dst.notifShuffle = notifShuffle
+            dst.notifRepeat = notifRepeat
+            dst.notifFavorite = notifFavorite
         }.apply(block).build()
 
     fun themeLabel(mode: AppThemeMode): String = when (mode) {
@@ -1016,6 +1211,18 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
     fun landscapeSideLabel(side: LandscapeLyricsSide): String = when (side) {
         LandscapeLyricsSide.LEFT -> landscapeSideLeft
         LandscapeLyricsSide.RIGHT -> landscapeSideRight
+    }
+
+    fun coverStyleLabel(style: NowPlayingCoverStyle): String = when (style) {
+        NowPlayingCoverStyle.FULL_BLEED_TOP -> coverStyleFullBleed
+        NowPlayingCoverStyle.CLASSIC_CARD -> coverStyleClassicCard
+    }
+
+    fun appearancePresetLabel(preset: AppearancePreset): String = when (preset) {
+        AppearancePreset.MINIMAL_LIGHT -> presetMinimalLight
+        AppearancePreset.AMOLED_DARK -> presetAmoledDark
+        AppearancePreset.SERIF_CLASSIC -> presetSerifClassic
+        AppearancePreset.RESET_DEFAULT -> presetResetDefault
     }
 }
 

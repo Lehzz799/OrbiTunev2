@@ -107,6 +107,7 @@ class OrbiTuneApp : Application() {
             prefs = prefs,
             spectrumProcessor = spectrumAudioProcessor,
             stringsProvider = { _currentStrings.value },
+            audioEffects = audioEffects,
         )
 
         val islandConfigState = prefs.dynamicIslandConfig.stateIn(

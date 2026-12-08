@@ -5,6 +5,9 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
 @Database(
     entities = [
         FavoriteEntity::class,
@@ -12,8 +15,9 @@ import androidx.room.RoomDatabase
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
         SearchHistoryEntity::class,
+        ListeningStatEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class OrbiTuneDatabase : RoomDatabase() {
@@ -21,13 +25,37 @@ abstract class OrbiTuneDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun searchHistoryDao(): SearchHistoryDao
+    abstract fun listeningStatDao(): ListeningStatDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS listening_stats (
+                        trackId TEXT NOT NULL,
+                        dayKey TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        durationListenedMs INTEGER NOT NULL,
+                        playCount INTEGER NOT NULL,
+                        lastPlayedAt INTEGER NOT NULL,
+                        PRIMARY KEY(trackId, dayKey)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): OrbiTuneDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 OrbiTuneDatabase::class.java,
                 "orbitune_library.db",
-            ).fallbackToDestructiveMigration(dropAllTables = true).build()
+            )
+                .addMigrations(MIGRATION_1_2)
+                .fallbackToDestructiveMigration(dropAllTables = true)
+                .build()
     }
 }

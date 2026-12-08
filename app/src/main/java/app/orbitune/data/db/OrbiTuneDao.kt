@@ -128,3 +128,18 @@ interface SearchHistoryDao {
     @Query("DELETE FROM search_history")
     suspend fun clearAll()
 }
+
+@Dao
+interface ListeningStatDao {
+    @Query("SELECT * FROM listening_stats ORDER BY lastPlayedAt DESC")
+    fun observeAll(): Flow<List<ListeningStatEntity>>
+
+    @Query("SELECT * FROM listening_stats WHERE trackId = :trackId AND dayKey = :dayKey LIMIT 1")
+    suspend fun getForTrackAndDay(trackId: String, dayKey: String): ListeningStatEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: ListeningStatEntity)
+
+    @Query("DELETE FROM listening_stats")
+    suspend fun clearAll()
+}

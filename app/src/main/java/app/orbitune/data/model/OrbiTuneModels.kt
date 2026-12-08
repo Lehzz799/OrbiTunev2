@@ -122,6 +122,18 @@ enum class LandscapeLyricsSide {
     RIGHT,
 }
 
+enum class NowPlayingCoverStyle {
+    FULL_BLEED_TOP,
+    CLASSIC_CARD,
+}
+
+enum class AppearancePreset {
+    MINIMAL_LIGHT,
+    AMOLED_DARK,
+    SERIF_CLASSIC,
+    RESET_DEFAULT,
+}
+
 @Serializable
 data class NowPlayingConfig(
     val seekBarStyle: SeekBarStyle = SeekBarStyle.CLASSIC_CAPSULE,
@@ -131,6 +143,22 @@ data class NowPlayingConfig(
     val customFontName: String? = null,
     val landscapeLyricsSide: LandscapeLyricsSide = LandscapeLyricsSide.RIGHT,
     val bottomBlurEnabled: Boolean = true,
+    val mainTextScale: Float = 1.0f,
+    val lyricTextScale: Float = 1.0f,
+    val lyricsTranslationEnabled: Boolean = false,
+    val lyricsTranslationLang: String = "id",
+    val lyricsRomanizationEnabled: Boolean = false,
+    val lyricsSyncOffsetMs: Long = 0L,
+    val lockScreenLyricsEnabled: Boolean = false,
+    val nowPlayingCoverStyle: NowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
+)
+
+@Serializable
+data class AudioPlaybackConfig(
+    val wifiQuality: AudioQuality = AudioQuality.HIGH,
+    val cellularQuality: AudioQuality = AudioQuality.MEDIUM,
+    val crossfadeSec: Int = 0,
+    val volumeNormalization: Boolean = false,
 )
 
 data class HomeShelf(
@@ -159,16 +187,53 @@ data class LyricLineUi(
     val startMs: Long,
     val text: String,
     val words: List<LyricsFormat.WordTiming> = emptyList(),
+    val translatedText: String? = null,
+    val romanizedText: String? = null,
 )
 
 data class LyricsState(
     val trackId: String? = null,
     val isLoading: Boolean = false,
+    val isTranslating: Boolean = false,
+    val translationLang: String? = null,
     val lines: List<LyricLineUi> = emptyList(),
     val hasWordTimings: Boolean = false,
     val plainFallback: String? = null,
     val activeLineIndex: Int = -1,
     val activeWordIndex: Int = -1,
+)
+
+data class TopTrackStat(
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String,
+    val playCount: Int,
+    val totalMs: Long,
+)
+
+data class TopArtistStat(
+    val artist: String,
+    val playCount: Int,
+    val totalMs: Long,
+    val thumbnailUrl: String,
+)
+
+data class DailyListeningStat(
+    val dayKey: String,
+    val label: String,
+    val totalMs: Long,
+    val playCount: Int,
+)
+
+data class RecapUiState(
+    val totalListeningMs: Long = 0L,
+    val totalPlays: Int = 0,
+    val uniqueTracks: Int = 0,
+    val activeDaysStreak: Int = 0,
+    val topTracks: List<TopTrackStat> = emptyList(),
+    val topArtists: List<TopArtistStat> = emptyList(),
+    val weeklyBreakdown: List<DailyListeningStat> = emptyList(),
 )
 
 data class SleepTimerState(

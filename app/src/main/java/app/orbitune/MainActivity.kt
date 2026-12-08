@@ -41,9 +41,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.orbitune.data.model.AppThemeMode
+import app.orbitune.data.model.AudioPlaybackConfig
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.model.NowPlayingConfig
+import app.orbitune.data.model.RecapUiState
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.UserAccountState
 import app.orbitune.i18n.AppLanguage
@@ -57,8 +59,10 @@ import app.orbitune.ui.components.MiniPlayerBar
 import app.orbitune.ui.components.NowPlayingCustomizerBottomSheet
 import app.orbitune.ui.components.PlaylistNameDialog
 import app.orbitune.ui.components.QueueBottomSheet
+import app.orbitune.ui.components.ShareLyricCardDialog
 import app.orbitune.ui.components.SleepTimerBottomSheet
 import app.orbitune.ui.screens.account.AccountScreen
+import app.orbitune.ui.screens.account.RecapScreen
 import app.orbitune.ui.screens.auth.YouTubeLoginScreen
 import app.orbitune.ui.screens.detail.AlbumDetailScreen
 import app.orbitune.ui.screens.detail.ArtistDetailScreen
@@ -74,6 +78,7 @@ import app.orbitune.ui.screens.search.SearchScreen
 import app.orbitune.ui.screens.settings.BackupSettingsScreen
 import app.orbitune.ui.screens.settings.DynamicIslandSettingsScreen
 import app.orbitune.ui.screens.settings.LanguageSettingsScreen
+import app.orbitune.ui.screens.settings.LyricsSettingsScreen
 import app.orbitune.ui.screens.settings.QualitySettingsScreen
 import app.orbitune.ui.screens.settings.SettingsScreen
 import app.orbitune.ui.screens.settings.ViewSettingsScreen
@@ -91,8 +96,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object RouteSearch
 @Serializable data object RouteLibrary
 @Serializable data object RouteAccount
+@Serializable data object RouteRecap
 @Serializable data object RouteSettings
 @Serializable data object RouteSettingsView
+@Serializable data object RouteSettingsLyrics
 @Serializable data object RouteSettingsDynamicIsland
 @Serializable data object RouteSettingsQuality
 @Serializable data object RouteSettingsLanguage
@@ -156,6 +163,7 @@ private fun OrbiTuneRoot(
 
     val onboardingCompleted by app.prefs.onboardingCompleted.collectAsStateWithLifecycle(initialValue = null)
     val audioQuality by app.prefs.audioQuality.collectAsStateWithLifecycle(initialValue = AudioQuality.HIGH)
+    val audioPlaybackConfig by app.prefs.audioPlaybackConfig.collectAsStateWithLifecycle(initialValue = AudioPlaybackConfig())
     val accountState by app.prefs.accountState.collectAsStateWithLifecycle(initialValue = UserAccountState())
     val dynamicIslandConfig by app.prefs.dynamicIslandConfig.collectAsStateWithLifecycle(initialValue = DynamicIslandConfig())
     val nowPlayingConfig by app.prefs.nowPlayingConfig.collectAsStateWithLifecycle(initialValue = NowPlayingConfig())
@@ -172,6 +180,7 @@ private fun OrbiTuneRoot(
     val history by app.libraryRepository.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlists by app.libraryRepository.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val searchHistory by app.libraryRepository.searchHistory.collectAsStateWithLifecycle(initialValue = emptyList())
+    val listeningRecap by app.libraryRepository.listeningRecap.collectAsStateWithLifecycle(initialValue = RecapUiState())
 
     val downloadedIds = remember(downloads) { downloads.mapTo(HashSet()) { it.videoId } }
     val favoriteIds = remember(favorites) { favorites.mapTo(HashSet()) { it.id } }
@@ -218,6 +227,7 @@ private fun OrbiTuneRoot(
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showPlayerCustomizerSheet by remember { mutableStateOf(false) }
+    var showShareLyricCard by remember { mutableStateOf(false) }
     var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamePlaylistTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
@@ -225,7 +235,7 @@ private fun OrbiTuneRoot(
     val selectedTab = when {
         currentRoute.contains("RouteSearch") -> MainTab.SEARCH
         currentRoute.contains("RouteLibrary") || currentRoute.contains("RouteLocalPlaylist") -> MainTab.LIBRARY
-        currentRoute.contains("RouteAccount") || currentRoute.contains("RouteSettings") -> MainTab.ACCOUNT
+        currentRoute.contains("RouteAccount") || currentRoute.contains("RouteSettings") || currentRoute.contains("RouteRecap") -> MainTab.ACCOUNT
         else -> MainTab.HOME
     }
 
@@ -397,11 +407,23 @@ private fun OrbiTuneRoot(
                                 appLanguage = appLanguage,
                                 eqState = eqState,
                                 sleepTimerState = sleepTimerState,
+                                recapState = listeningRecap,
                                 bottomContentPadding = bottomContentPadding,
+                                onOpenRecap = { navController.navigate(RouteRecap) },
                                 onOpenSettings = { navController.navigate(RouteSettings) },
                                 onOpenYouTubeLogin = { navController.navigate(RouteYouTubeLogin) },
                                 onOpenEqualizer = { showEqualizerSheet = true },
                                 onOpenSleepTimer = { showSleepTimerSheet = true },
+                            )
+                        }
+
+                        composable<RouteRecap> {
+                            RecapScreen(
+                                recap = listeningRecap,
+                                bottomContentPadding = bottomContentPadding,
+                                onPlayTrack = { track -> app.playbackManager.playTrack(track) },
+                                onResetStats = { scope.launch { app.libraryRepository.clearListeningStats() } },
+                                onBack = { navController.popBackStack() },
                             )
                         }
 
@@ -417,6 +439,7 @@ private fun OrbiTuneRoot(
                                 bottomContentPadding = bottomContentPadding,
                                 onBack = { navController.popBackStack() },
                                 onOpenView = { navController.navigate(RouteSettingsView) },
+                                onOpenLyrics = { navController.navigate(RouteSettingsLyrics) },
                                 onOpenDynamicIsland = { navController.navigate(RouteSettingsDynamicIsland) },
                                 onOpenQuality = { navController.navigate(RouteSettingsQuality) },
                                 onOpenLanguage = { navController.navigate(RouteSettingsLanguage) },
@@ -428,6 +451,16 @@ private fun OrbiTuneRoot(
                             ViewSettingsScreen(
                                 prefs = app.prefs,
                                 themeMode = themeMode,
+                                nowPlayingConfig = nowPlayingConfig,
+                                bottomContentPadding = bottomContentPadding,
+                                onOpenLyricsSettings = { navController.navigate(RouteSettingsLyrics) },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+
+                        composable<RouteSettingsLyrics> {
+                            LyricsSettingsScreen(
+                                prefs = app.prefs,
                                 nowPlayingConfig = nowPlayingConfig,
                                 bottomContentPadding = bottomContentPadding,
                                 onBack = { navController.popBackStack() },
@@ -453,7 +486,7 @@ private fun OrbiTuneRoot(
                         composable<RouteSettingsQuality> {
                             QualitySettingsScreen(
                                 prefs = app.prefs,
-                                audioQuality = audioQuality,
+                                audioPlaybackConfig = audioPlaybackConfig,
                                 eqState = eqState,
                                 sleepTimerState = sleepTimerState,
                                 bottomContentPadding = bottomContentPadding,
@@ -642,6 +675,7 @@ private fun OrbiTuneRoot(
                 lyricsState = lyricsState,
                 nowPlayingConfig = nowPlayingConfig,
                 spectrumBands = spectrumBands,
+                sleepTimerActive = sleepTimerState.isActive,
                 isFavorite = currentId != null && currentId in favoriteIds,
                 isDownloaded = currentId != null && currentId in downloadedIds,
                 onClose = { showNowPlaying = false },
@@ -655,6 +689,11 @@ private fun OrbiTuneRoot(
                 onOpenFullLyrics = { showFullLyrics = true },
                 onOpenQueue = { showQueueSheet = true },
                 onOpenCustomizer = { showPlayerCustomizerSheet = true },
+                onOpenLyricsSettings = {
+                    showNowPlaying = false
+                    navController.navigate(RouteSettingsLyrics)
+                },
+                onOpenShareLyricCard = { showShareLyricCard = true },
                 onDownloadTrack = { app.playbackManager.downloadTrack(it) },
                 onDeleteDownload = { app.playbackManager.deleteDownload(it) },
                 onAddToPlaylist = { playlistTargetTrack = it },
@@ -679,8 +718,26 @@ private fun OrbiTuneRoot(
                 playerState = playerState,
                 lyricsState = lyricsState,
                 nowPlayingConfig = nowPlayingConfig,
+                spectrumBands = spectrumBands,
+                sleepTimerActive = sleepTimerState.isActive,
                 onSeekTo = { app.playbackManager.seekTo(it) },
+                onTogglePlayPause = { app.playbackManager.togglePlayPause() },
+                onSkipNext = { app.playbackManager.skipNext() },
+                onSkipPrevious = { app.playbackManager.skipPrevious() },
+                onToggleShuffle = { app.playbackManager.toggleShuffle() },
+                onCycleRepeat = { app.playbackManager.cycleRepeat() },
+                onUpdateConfig = { updated ->
+                    scope.launch { app.prefs.updateNowPlayingConfig(updated) }
+                },
                 onOpenCustomizer = { showPlayerCustomizerSheet = true },
+                onOpenLyricsSettings = {
+                    showFullLyrics = false
+                    showNowPlaying = false
+                    navController.navigate(RouteSettingsLyrics)
+                },
+                onOpenQueue = { showQueueSheet = true },
+                onOpenSleepTimer = { showSleepTimerSheet = true },
+                onOpenShareLyricCard = { showShareLyricCard = true },
                 onClose = { showFullLyrics = false },
             )
         }
@@ -724,8 +781,25 @@ private fun OrbiTuneRoot(
         NowPlayingCustomizerBottomSheet(
             prefs = app.prefs,
             config = nowPlayingConfig,
+            onOpenLyricsSettings = {
+                showFullLyrics = false
+                showNowPlaying = false
+                navController.navigate(RouteSettingsLyrics)
+            },
             onDismiss = { showPlayerCustomizerSheet = false },
         )
+    }
+
+    if (showShareLyricCard) {
+        playerState.currentTrack?.let { current ->
+            ShareLyricCardDialog(
+                track = current,
+                lyricsState = lyricsState,
+                paletteColors = playerState.gradientColors,
+                onDismiss = { showShareLyricCard = false },
+                onShowMessage = { msg -> Toast.makeText(app, msg, Toast.LENGTH_SHORT).show() },
+            )
+        }
     }
 
     playlistTargetTrack?.let { target ->

@@ -190,6 +190,15 @@ val JapaneseStrings = EnglishStrings.derive {
     landscapeSideRight = "左に曲情報 • 右に歌詞"
     bottomBlurTitle = "下部のぼかし効果"
     bottomBlurDesc = "プレーヤーと歌詞の下端を柔らかくぼかします"
+    settingsCategoryLyrics = "歌詞"
+    mainTextSizeTitle = "メイン文字サイズ"
+    lyricTextSizeTitle = "歌詞の文字サイズ"
+    translateLyricsTitle = "歌詞を翻訳"
+    lockScreenLyricsTitle = "ロック画面に歌詞を表示"
+    recapTitle = "リキャップ・統計"
+    notifShuffle = "シャッフル"
+    notifRepeat = "リピート"
+    notifFavorite = "お気に入り"
 }
 
 val KoreanStrings = EnglishStrings.derive {
@@ -319,6 +328,15 @@ val KoreanStrings = EnglishStrings.derive {
     landscapeSideRight = "왼쪽 정보 • 오른쪽 가사"
     bottomBlurTitle = "하단 블러 효과"
     bottomBlurDesc = "플레이어와 가사 하단에 부드러운 블러 효과 적용"
+    settingsCategoryLyrics = "가사"
+    mainTextSizeTitle = "기본 텍스트 크기"
+    lyricTextSizeTitle = "가사 텍스트 크기"
+    translateLyricsTitle = "가사 번역"
+    lockScreenLyricsTitle = "잠금 화면 가사"
+    recapTitle = "리캡 및 통계"
+    notifShuffle = "셔플"
+    notifRepeat = "반복"
+    notifFavorite = "좋아요"
 }
 
 val ChineseSimplifiedStrings = EnglishStrings.derive {
@@ -448,6 +466,15 @@ val ChineseSimplifiedStrings = EnglishStrings.derive {
     landscapeSideRight = "歌曲在左 • 歌词在右"
     bottomBlurTitle = "底部模糊效果"
     bottomBlurDesc = "在播放器与歌词底部添加柔和磨砂模糊"
+    settingsCategoryLyrics = "歌词"
+    mainTextSizeTitle = "主文字大小"
+    lyricTextSizeTitle = "歌词文字大小"
+    translateLyricsTitle = "翻译歌词"
+    lockScreenLyricsTitle = "锁屏显示歌词"
+    recapTitle = "听歌总结与统计"
+    notifShuffle = "随机"
+    notifRepeat = "循环"
+    notifFavorite = "收藏"
 }
 
 val ChineseTraditionalStrings = EnglishStrings.derive {
@@ -561,6 +588,15 @@ val ChineseTraditionalStrings = EnglishStrings.derive {
     landscapeSideRight = "資訊在左 • 歌詞在右"
     bottomBlurTitle = "底部模糊效果"
     bottomBlurDesc = "在播放器與歌詞底部加上柔和模糊"
+    settingsCategoryLyrics = "歌詞"
+    mainTextSizeTitle = "主要文字大小"
+    lyricTextSizeTitle = "歌詞文字大小"
+    translateLyricsTitle = "翻譯歌詞"
+    lockScreenLyricsTitle = "鎖定畫面歌詞"
+    recapTitle = "年度回顧與統計"
+    notifShuffle = "隨機"
+    notifRepeat = "循環"
+    notifFavorite = "最愛"
 }
 
 val ArabicStrings = EnglishStrings.derive {
@@ -661,6 +697,15 @@ val ArabicStrings = EnglishStrings.derive {
     landscapeSideRight = "المعلومات يسارًا • الكلمات يمينًا"
     bottomBlurTitle = "تأثير التمويه السفلي"
     bottomBlurDesc = "تمويه ناعم أسفل المشغل والكلمات"
+    settingsCategoryLyrics = "كلمات الأغاني"
+    mainTextSizeTitle = "حجم النص الرئيسي"
+    lyricTextSizeTitle = "حجم نص الكلمات"
+    translateLyricsTitle = "ترجمة الكلمات"
+    lockScreenLyricsTitle = "كلمات شاشة القفل"
+    recapTitle = "الملخص والإحصائيات"
+    notifShuffle = "عشوائي"
+    notifRepeat = "تكرار"
+    notifFavorite = "المفضلة"
 }
 
 val HindiStrings = EnglishStrings.derive {
@@ -752,6 +797,15 @@ val HindiStrings = EnglishStrings.derive {
     landscapeSideRight = "जानकारी बाईं ओर • बोल दाईं ओर"
     bottomBlurTitle = "नीचे का ब्लर प्रभाव"
     bottomBlurDesc = "प्लेयर और बोल के नीचे हल्का ब्लर"
+    settingsCategoryLyrics = "बोल (लिरिक्स)"
+    mainTextSizeTitle = "मुख्य टेक्स्ट आकार"
+    lyricTextSizeTitle = "लिरिक्स टेक्स्ट आकार"
+    translateLyricsTitle = "बोल का अनुवाद करें"
+    lockScreenLyricsTitle = "लॉक स्क्रीन पर बोल"
+    recapTitle = "रीकैप और आँकड़े"
+    notifShuffle = "शफ़ल"
+    notifRepeat = "दोहराएं"
+    notifFavorite = "पसंदीदा"
 }
 
 val ThaiStrings = EnglishStrings.derive {
@@ -836,6 +890,15 @@ val ThaiStrings = EnglishStrings.derive {
     landscapeSideRight = "ข้อมูลซ้าย • เนื้อเพลงขวา"
     bottomBlurTitle = "เอฟเฟกต์เบลอด้านล่าง"
     bottomBlurDesc = "เบลอขอบล่างของเครื่องเล่นและเนื้อเพลงอย่างนุ่มนวล"
+    settingsCategoryLyrics = "เนื้อเพลง"
+    mainTextSizeTitle = "ขนาดตัวอักษรหลัก"
+    lyricTextSizeTitle = "ขนาดตัวอักษรเนื้อเพลง"
+    translateLyricsTitle = "แปลเนื้อเพลง"
+    lockScreenLyricsTitle = "เนื้อเพลงบนหน้าจอล็อก"
+    recapTitle = "สรุปและสถิติการฟัง"
+    notifShuffle = "สุ่ม"
+    notifRepeat = "เล่นซ้ำ"
+    notifFavorite = "ถูกใจ"
 }
 
 val VietnameseStrings = EnglishStrings.derive {
@@ -929,6 +992,15 @@ val VietnameseStrings = EnglishStrings.derive {
     landscapeSideRight = "Thông tin bên trái • Lời bên phải"
     bottomBlurTitle = "Hiệu ứng làm mờ phía dưới"
     bottomBlurDesc = "Làm mờ dịu ở cạnh dưới trình phát và lời bài hát"
+    settingsCategoryLyrics = "Lời bài hát"
+    mainTextSizeTitle = "Cỡ chữ chính"
+    lyricTextSizeTitle = "Cỡ chữ lời bài hát"
+    translateLyricsTitle = "Dịch lời bài hát"
+    lockScreenLyricsTitle = "Lời trên màn hình khóa"
+    recapTitle = "Tổng kết & Thống kê"
+    notifShuffle = "Trộn"
+    notifRepeat = "Lặp"
+    notifFavorite = "Yêu thích"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

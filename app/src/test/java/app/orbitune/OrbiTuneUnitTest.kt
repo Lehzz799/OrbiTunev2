@@ -1,23 +1,31 @@
 package app.orbitune
 
+import app.orbitune.core.LyricsTranslator
+import app.orbitune.data.db.LibraryRepository
+import app.orbitune.data.db.ListeningStatEntity
+import app.orbitune.data.model.AudioPlaybackConfig
+import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.BackupPlaylist
+import app.orbitune.data.model.LandscapeLyricsSide
+import app.orbitune.data.model.NowPlayingConfig
+import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.data.model.OrbiTuneBackup
+import app.orbitune.data.model.PlayerFontPreset
+import app.orbitune.data.model.SeekBarStyle
 import app.orbitune.data.model.Track
+import app.orbitune.i18n.AppLanguage
+import app.orbitune.i18n.formatLocalized
+import app.orbitune.i18n.stringsFor
 import app.orbitune.ui.components.formatDuration
 import app.orbitune.ui.components.formatMillis
 import com.lehzz.lyrics.LyricsEngine
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import app.orbitune.data.model.LandscapeLyricsSide
-import app.orbitune.data.model.NowPlayingConfig
-import app.orbitune.data.model.PlayerFontPreset
-import app.orbitune.data.model.SeekBarStyle
-import app.orbitune.i18n.AppLanguage
-import app.orbitune.i18n.formatLocalized
-import app.orbitune.i18n.stringsFor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class OrbiTuneUnitTest {
     @Test
@@ -52,7 +60,7 @@ class OrbiTuneUnitTest {
     }
 
     @Test
-    fun nowPlayingConfig_serializationAndPresetSlots_areValid() {
+    fun nowPlayingAndAudioConfigs_serializationAndPresetSlots_areValid() {
         val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
         val config = NowPlayingConfig(
             seekBarStyle = SeekBarStyle.WAVEFORM_BARS,
@@ -62,15 +70,90 @@ class OrbiTuneUnitTest {
             customFontName = "TestFont",
             landscapeLyricsSide = LandscapeLyricsSide.LEFT,
             bottomBlurEnabled = true,
+            mainTextScale = 1.15f,
+            lyricTextScale = 1.25f,
+            lyricsTranslationEnabled = true,
+            lyricsTranslationLang = "id",
+            lyricsRomanizationEnabled = true,
+            lyricsSyncOffsetMs = -500L,
+            lockScreenLyricsEnabled = true,
+            nowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
         )
         val decoded = json.decodeFromString<NowPlayingConfig>(json.encodeToString(config))
         assertEquals(config, decoded)
+
+        val audioCfg = AudioPlaybackConfig(
+            wifiQuality = AudioQuality.HIGH,
+            cellularQuality = AudioQuality.LOW,
+            crossfadeSec = 4,
+            volumeNormalization = true,
+        )
+        val decodedAudio = json.decodeFromString<AudioPlaybackConfig>(json.encodeToString(audioCfg))
+        assertEquals(audioCfg, decodedAudio)
 
         val expectedBuiltins = listOf("Sanseriffic", "Roman Serif", "Negara Serif", "Truebo Serif", "Ursa Serif")
         val builtinLabels = PlayerFontPreset.entries.map { it.defaultDisplayName }
         expectedBuiltins.forEach { name ->
             assertTrue("Missing built-in preset $name", name in builtinLabels)
         }
+    }
+
+    @Test
+    fun computeRecapState_aggregatesTotalsStreakAndWeeklyBreakdown() {
+        val today = LocalDate.of(2026, 5, 10)
+        val rows = listOf(
+            ListeningStatEntity(
+                trackId = "t1",
+                dayKey = today.toString(),
+                title = "About You",
+                artist = "The 1975",
+                thumbnailUrl = "",
+                durationListenedMs = 300_000L,
+                playCount = 2,
+                lastPlayedAt = 200L,
+            ),
+            ListeningStatEntity(
+                trackId = "t1",
+                dayKey = today.minusDays(1).toString(),
+                title = "About You",
+                artist = "The 1975",
+                thumbnailUrl = "",
+                durationListenedMs = 150_000L,
+                playCount = 1,
+                lastPlayedAt = 100L,
+            ),
+            ListeningStatEntity(
+                trackId = "t2",
+                dayKey = today.minusDays(2).toString(),
+                title = "Viva La Vida",
+                artist = "Coldplay",
+                thumbnailUrl = "",
+                durationListenedMs = 200_000L,
+                playCount = 1,
+                lastPlayedAt = 50L,
+            ),
+        )
+        val recap = LibraryRepository.computeRecapState(rows, today = today)
+        assertEquals(650_000L, recap.totalListeningMs)
+        assertEquals(4, recap.totalPlays)
+        assertEquals(2, recap.uniqueTracks)
+        assertEquals(3, recap.activeDaysStreak)
+        assertEquals("t1", recap.topTracks.first().trackId)
+        assertEquals("The 1975", recap.topArtists.first().artist)
+        assertEquals(7, recap.weeklyBreakdown.size)
+        assertEquals(300_000L, recap.weeklyBreakdown.last().totalMs)
+    }
+
+    @Test
+    fun localRomanization_handlesKoreanAndJapaneseAndSkipsLatin() {
+        val ko = LyricsTranslator.romanizeLocallyIfNonLatin("사랑해")
+        assertTrue(!ko.isNullOrBlank())
+        assertTrue(ko!!.all { it.code < 128 })
+
+        val ja = LyricsTranslator.romanizeLocallyIfNonLatin("ありがとう")
+        assertEquals("arigatou", ja)
+
+        assertNull(LyricsTranslator.romanizeLocallyIfNonLatin("Do you think I have forgotten?"))
     }
 
     @Test
@@ -93,6 +176,7 @@ class OrbiTuneUnitTest {
             assertTrue(s.navHome.isNotBlank())
             assertTrue(s.settingsTitle.isNotBlank())
             assertTrue(s.settingsCategoryLanguage.isNotBlank())
+            assertTrue(s.settingsCategoryLyrics.isNotBlank())
             assertTrue(s.diOutsideEnabledTitle.isNotBlank())
             assertTrue(s.errorPlayAudio.isNotBlank())
             assertTrue(s.customizePlayerTitle.isNotBlank())
@@ -101,6 +185,15 @@ class OrbiTuneUnitTest {
             assertTrue(s.textWeightTitle.isNotBlank())
             assertTrue(s.landscapeLyricsSideTitle.isNotBlank())
             assertTrue(s.bottomBlurTitle.isNotBlank())
+            assertTrue(s.mainTextSizeTitle.isNotBlank())
+            assertTrue(s.lyricTextSizeTitle.isNotBlank())
+            assertTrue(s.wifiQualityTitle.isNotBlank())
+            assertTrue(s.cellularQualityTitle.isNotBlank())
+            assertTrue(s.shareLyricCard.isNotBlank())
+            assertTrue(s.recapTitle.isNotBlank())
+            assertTrue(s.notifShuffle.isNotBlank())
+            assertTrue(s.notifRepeat.isNotBlank())
+            assertTrue(s.notifFavorite.isNotBlank())
             SeekBarStyle.entries.forEach { assertTrue(s.seekBarStyleLabel(it).isNotBlank()) }
             PlayerFontPreset.entries.forEach { assertTrue(s.fontPresetLabel(it).isNotBlank()) }
             LandscapeLyricsSide.entries.forEach { assertTrue(s.landscapeSideLabel(it).isNotBlank()) }
@@ -110,7 +203,12 @@ class OrbiTuneUnitTest {
             assertTrue(formatLocalized(s.savedToNamedPlaylistToastFmt, "Mix").contains("Mix"))
             assertTrue(formatLocalized(s.fontUsingFileFmt, "Custom.ttf").contains("Custom.ttf"))
             assertTrue(formatLocalized(s.fontFallbackNoticeFmt, "roman_serif").contains("roman_serif"))
+            assertTrue(formatLocalized(s.textSizeFmt, 110).contains("110"))
+            assertTrue(formatLocalized(s.syncOffsetFmt, "+0.5").isNotBlank())
+            assertTrue(formatLocalized(s.recapStreakDaysFmt, 3).contains("3"))
+            assertTrue(formatLocalized(s.hoursMinutesFmt, 2, 15).contains("2"))
         }
         assertEquals(AppLanguage.INDONESIAN, AppLanguage.fromCode("unknown-xx"))
     }
 }
+

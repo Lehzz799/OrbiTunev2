@@ -11,15 +11,25 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.transition.ChangeBounds
+import android.transition.Fade
+import android.transition.TransitionManager
+import android.transition.TransitionSet
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -29,14 +39,17 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import app.orbitune.MainActivity
+import app.orbitune.R
 import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.model.DynamicIslandStyle
+import app.orbitune.data.model.LyricLineUi
 import app.orbitune.data.model.LyricsState
 import app.orbitune.i18n.AppStrings
 import app.orbitune.i18n.IndonesianStrings
 import app.orbitune.playback.PlaybackManager
 import app.orbitune.playback.PlayerUiState
 import app.orbitune.ui.components.formatMillis
+import app.orbitune.ui.components.formatRemainingMillis
 import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -57,6 +70,13 @@ fun canDrawSystemOverlays(context: Context): Boolean = Settings.canDrawOverlays(
 /**
  * Renders the Dynamic Island floating capsule OUTSIDE the OrbiTune app via Android WindowManager
  * whenever the user switches to other apps while music is playing.
+ *
+ * Visual layout follows the minimalist iOS Dynamic Island design:
+ * - Collapsed pill: rounded-square artwork on left + crisp spectrum bars on right
+ * - Expanded card: artwork + title/artist + spectrum header, timestamped capsule seekbar,
+ *   centered transport controls + bottom-right Lyrics toggle button
+ * - Lyrics mode (when user taps Lyrics icon): hides timestamps and reveals 1-line synced lyrics
+ *   with progressive white/muted-gray highlighting above the seekbar.
  */
 class SystemDynamicIslandController(
     private val context: Context,
@@ -80,6 +100,7 @@ class SystemDynamicIslandController(
     private var lastLoadedArtworkUrl: String? = null
     private var cachedBitmap: Bitmap? = null
     private var isExpanded = false
+    private var showLyricsInIsland = false
 
     private var latestPlayer = PlayerUiState()
     private var latestLyrics = LyricsState()
@@ -101,6 +122,10 @@ class SystemDynamicIslandController(
                 latestLyrics = snap.lyrics
                 latestConfig = snap.config
                 latestStrings = snap.strings
+
+                if (!snap.config.showMiniLyrics) {
+                    showLyricsInIsland = false
+                }
 
                 val canOverlay = Settings.canDrawOverlays(context)
                 val shouldShow = !snap.inForeground &&
@@ -145,14 +170,20 @@ class SystemDynamicIslandController(
             context = context,
             onToggleExpand = {
                 isExpanded = !isExpanded
+                if (!isExpanded) {
+                    showLyricsInIsland = false
+                }
                 updateOverlayUi()
             },
-            onCollapse = {
-                isExpanded = false
-                updateOverlayUi()
+            onToggleLyrics = {
+                if (latestConfig.showMiniLyrics) {
+                    showLyricsInIsland = !showLyricsInIsland
+                    updateOverlayUi()
+                }
             },
             onOpenApp = {
                 isExpanded = false
+                showLyricsInIsland = false
                 removeOverlay()
                 val intent = Intent(context, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -197,6 +228,7 @@ class SystemDynamicIslandController(
         spectrumJob?.cancel()
         spectrumJob = null
         isExpanded = false
+        showLyricsInIsland = false
         val v = rootView ?: return
         v.stopVinylSpin()
         runCatching { windowManager?.removeViewImmediate(v) }
@@ -232,13 +264,13 @@ class SystemDynamicIslandController(
             }
         }
 
-        val activeLyric = latestLyrics.lines.getOrNull(latestLyrics.activeLineIndex)?.text
         view.bind(
             expanded = isExpanded,
+            lyricsOpen = showLyricsInIsland && latestConfig.showMiniLyrics,
             player = latestPlayer,
+            lyrics = latestLyrics,
             config = latestConfig,
             strings = latestStrings,
-            activeLyric = activeLyric,
             artworkBitmap = cachedBitmap,
         )
         layoutParams?.let { lp ->
@@ -261,7 +293,7 @@ class SystemDynamicIslandController(
 private class IslandOverlayView(
     context: Context,
     private val onToggleExpand: () -> Unit,
-    private val onCollapse: () -> Unit,
+    private val onToggleLyrics: () -> Unit,
     private val onOpenApp: () -> Unit,
     private val onTogglePlayPause: () -> Unit,
     private val onSkipPrev: () -> Unit,
@@ -280,78 +312,64 @@ private class IslandOverlayView(
     private var dragging = false
     private var userSeeking = false
 
+    private var lastBoundExpanded: Boolean? = null
+    private var lastBoundLyricsOpen: Boolean? = null
+
     private val cardContainer: LinearLayout
     private val collapsedRow: LinearLayout
-    private val collapsedVinyl: VinylDiscView
-    private val collapsedTitle: TextView
-    private val collapsedLyric: TextView
+    private val collapsedArtwork: IslandArtworkView
+    private val collapsedSpacer: View
     private val collapsedSpectrum: IslandSpectrumView
 
     private val expandedCol: LinearLayout
-    private val expandedVinyl: VinylDiscView
+    private val expandedArtwork: IslandArtworkView
     private val expandedTitle: TextView
     private val expandedArtist: TextView
-    private val openBtn: ImageButton
-    private val collapseBtn: ImageButton
-    private val expandedLyric: TextView
     private val expandedSpectrum: IslandSpectrumView
-    private val seekBar: SeekBar
+
+    private val expandedLyric: TextView
+    private val progressRow: LinearLayout
     private val posLabel: TextView
-    private val durLabel: TextView
+    private val seekBar: SeekBar
+    private val remLabel: TextView
+    private val lyricSeekContainer: FrameLayout
+
     private val prevBtn: ImageButton
     private val playPauseBtn: ImageButton
     private val nextBtn: ImageButton
+    private val lyricsToggleBtn: ImageButton
 
     private var currentDurationMs: Long = 1L
 
     init {
         cardContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            elevation = dp(10f).toFloat()
+            elevation = dp(12f).toFloat()
         }
 
-        // --- Collapsed capsule row ---
+        // --- Collapsed Pill (Ref Image 4: Rounded-square artwork left + spacer + spectrum bars right) ---
         collapsedRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        collapsedVinyl = VinylDiscView(context)
-        val collapsedTextCol = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        collapsedTitle = TextView(context).apply {
-            textSize = 12f
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-        collapsedLyric = TextView(context).apply {
-            textSize = 10f
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            visibility = View.GONE
-        }
-        collapsedTextCol.addView(collapsedTitle)
-        collapsedTextCol.addView(collapsedLyric)
-
-        collapsedSpectrum = IslandSpectrumView(context, barCount = 6)
+        collapsedArtwork = IslandArtworkView(context, cornerDp = 9f)
+        collapsedSpacer = View(context)
+        collapsedSpectrum = IslandSpectrumView(context, barCount = 5)
 
         collapsedRow.addView(
-            collapsedVinyl,
-            LinearLayout.LayoutParams(dp(26f), dp(26f)).apply { marginEnd = dp(8f) },
+            collapsedArtwork,
+            LinearLayout.LayoutParams(dp(28f), dp(28f)),
         )
         collapsedRow.addView(
-            collapsedTextCol,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8f)
-            },
+            collapsedSpacer,
+            LinearLayout.LayoutParams(0, dp(1f), 1f),
         )
         collapsedRow.addView(
             collapsedSpectrum,
-            LinearLayout.LayoutParams(dp(30f), dp(16f)),
+            LinearLayout.LayoutParams(dp(28f), dp(16f)),
         )
 
-        // --- Expanded column ---
+        // --- Expanded Card (Ref Images 3 & 5) ---
         expandedCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -361,62 +379,69 @@ private class IslandOverlayView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        expandedVinyl = VinylDiscView(context)
+        expandedArtwork = IslandArtworkView(context, cornerDp = 12f).apply {
+            setOnClickListener { onOpenApp() }
+        }
         val headerMetaCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            setOnClickListener { onOpenApp() }
         }
         expandedTitle = TextView(context).apply {
-            textSize = 14f
+            textSize = 15f
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         expandedArtist = TextView(context).apply {
-            textSize = 12f
+            textSize = 13f
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
         }
         headerMetaCol.addView(expandedTitle)
         headerMetaCol.addView(expandedArtist)
 
-        openBtn = ImageButton(context).apply {
-            background = null
-            setImageResource(android.R.drawable.ic_menu_view)
-            setOnClickListener { onOpenApp() }
-        }
-        collapseBtn = ImageButton(context).apply {
-            background = null
-            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setOnClickListener { onCollapse() }
-        }
+        expandedSpectrum = IslandSpectrumView(context, barCount = 5)
 
         headerRow.addView(
-            expandedVinyl,
-            LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { marginEnd = dp(10f) },
+            expandedArtwork,
+            LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginEnd = dp(12f) },
         )
         headerRow.addView(
             headerMetaCol,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10f)
+            },
         )
-        headerRow.addView(openBtn, LinearLayout.LayoutParams(dp(38f), dp(38f)))
-        headerRow.addView(collapseBtn, LinearLayout.LayoutParams(dp(38f), dp(38f)))
+        headerRow.addView(
+            expandedSpectrum,
+            LinearLayout.LayoutParams(dp(30f), dp(20f)),
+        )
 
+        // Lyric Line shown ONLY when user taps bottom-right lyrics icon (Ref Image 5)
         expandedLyric = TextView(context).apply {
-            textSize = 12f
+            textSize = 13.5f
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
             visibility = View.GONE
         }
 
-        expandedSpectrum = IslandSpectrumView(context, barCount = 16)
-
+        // Sleek capsule SeekBar
         seekBar = SeekBar(context).apply {
             max = 1000
+            splitTrack = false
+            setPadding(dp(2f), 0, dp(2f), 0)
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setSize(dp(8f), dp(8f))
+                setColor(Color.TRANSPARENT)
+            }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (fromUser) {
                         val previewPos = (progress / 1000f * currentDurationMs).toLong()
                         posLabel.text = formatMillis(previewPos)
+                        remLabel.text = formatRemainingMillis(previewPos, currentDurationMs)
                     }
                 }
 
@@ -432,12 +457,46 @@ private class IslandOverlayView(
             })
         }
 
+        // Default Progress Row: elapsed | seekBar | -remaining (Ref Image 3)
+        progressRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        posLabel = TextView(context).apply {
+            textSize = 11.5f
+            setTypeface(typeface, android.graphics.Typeface.NORMAL)
+        }
+        remLabel = TextView(context).apply {
+            textSize = 11.5f
+            setTypeface(typeface, android.graphics.Typeface.NORMAL)
+        }
+        lyricSeekContainer = FrameLayout(context)
+        lyricSeekContainer.addView(
+            seekBar,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                dp(16f),
+                Gravity.CENTER_VERTICAL,
+            ),
+        )
+
+        progressRow.addView(posLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(10f)
+        })
+        progressRow.addView(
+            lyricSeekContainer,
+            LinearLayout.LayoutParams(0, dp(18f), 1f),
+        )
+        progressRow.addView(remLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(10f)
+        })
+
+        // Bottom Controls Row: [spacer 40dp] [Prev | PlayPause | Next] [Lyrics Toggle 40dp] (Ref Images 3 & 5)
         val controlsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        posLabel = TextView(context).apply { textSize = 11f }
-        durLabel = TextView(context).apply { textSize = 11f }
+        val leftBalanceSpacer = View(context)
 
         val transportBox = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -445,34 +504,46 @@ private class IslandOverlayView(
         }
         prevBtn = ImageButton(context).apply {
             background = null
-            setImageResource(android.R.drawable.ic_media_previous)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setImageResource(R.drawable.ic_island_prev)
             setOnClickListener { onSkipPrev() }
         }
         playPauseBtn = ImageButton(context).apply {
-            setImageResource(android.R.drawable.ic_media_pause)
+            background = null
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setImageResource(R.drawable.ic_island_pause)
             setOnClickListener { onTogglePlayPause() }
         }
         nextBtn = ImageButton(context).apply {
             background = null
-            setImageResource(android.R.drawable.ic_media_next)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setImageResource(R.drawable.ic_island_next)
             setOnClickListener { onSkipNext() }
         }
         transportBox.addView(prevBtn, LinearLayout.LayoutParams(dp(42f), dp(42f)))
         transportBox.addView(
             playPauseBtn,
-            LinearLayout.LayoutParams(dp(46f), dp(46f)).apply {
-                marginStart = dp(10f)
-                marginEnd = dp(10f)
+            LinearLayout.LayoutParams(dp(48f), dp(48f)).apply {
+                marginStart = dp(16f)
+                marginEnd = dp(16f)
             },
         )
         transportBox.addView(nextBtn, LinearLayout.LayoutParams(dp(42f), dp(42f)))
 
-        controlsRow.addView(posLabel)
+        lyricsToggleBtn = ImageButton(context).apply {
+            background = null
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setImageResource(R.drawable.ic_island_lyrics)
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            setOnClickListener { onToggleLyrics() }
+        }
+
+        controlsRow.addView(leftBalanceSpacer, LinearLayout.LayoutParams(dp(40f), dp(40f)))
         controlsRow.addView(
             transportBox,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
         )
-        controlsRow.addView(durLabel)
+        controlsRow.addView(lyricsToggleBtn, LinearLayout.LayoutParams(dp(40f), dp(40f)))
 
         expandedCol.addView(headerRow)
         expandedCol.addView(
@@ -480,23 +551,22 @@ private class IslandOverlayView(
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8f) },
+            ).apply { topMargin = dp(12f) },
         )
         expandedCol.addView(
-            expandedSpectrum,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(22f),
-            ).apply { topMargin = dp(8f) },
-        )
-        expandedCol.addView(
-            seekBar,
+            progressRow,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(6f) },
+            ).apply { topMargin = dp(12f) },
         )
-        expandedCol.addView(controlsRow)
+        expandedCol.addView(
+            controlsRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8f) },
+        )
 
         cardContainer.addView(collapsedRow)
         cardContainer.addView(expandedCol)
@@ -540,56 +610,73 @@ private class IslandOverlayView(
     }
 
     fun setArtworkBitmap(bitmap: Bitmap?) {
-        collapsedVinyl.setArtwork(bitmap)
-        expandedVinyl.setArtwork(bitmap)
+        collapsedArtwork.setArtwork(bitmap)
+        expandedArtwork.setArtwork(bitmap)
     }
 
     fun updateSpectrum(bands: List<Float>) {
-        collapsedSpectrum.setLevels(bands.take(6))
-        expandedSpectrum.setLevels(bands)
+        collapsedSpectrum.setLevels(bands.take(5))
+        expandedSpectrum.setLevels(bands.take(5))
     }
 
     fun stopVinylSpin() {
-        collapsedVinyl.setPlaying(false)
-        expandedVinyl.setPlaying(false)
+        collapsedArtwork.setPlaying(false, false)
+        expandedArtwork.setPlaying(false, false)
     }
 
     fun bind(
         expanded: Boolean,
+        lyricsOpen: Boolean,
         player: PlayerUiState,
+        lyrics: LyricsState,
         config: DynamicIslandConfig,
         strings: AppStrings,
-        activeLyric: String?,
         artworkBitmap: Bitmap?,
     ) {
         val track = player.currentTrack ?: return
+        val structuralChange =
+            lastBoundExpanded != null &&
+                (lastBoundExpanded != expanded || lastBoundLyricsOpen != lyricsOpen)
+
+        if (structuralChange) {
+            val transition = TransitionSet().apply {
+                ordering = TransitionSet.ORDERING_TOGETHER
+                addTransition(ChangeBounds().setDuration(240))
+                addTransition(Fade().setDuration(180))
+                interpolator = DecelerateInterpolator(1.4f)
+            }
+            TransitionManager.beginDelayedTransition(cardContainer, transition)
+        }
+        lastBoundExpanded = expanded
+        lastBoundLyricsOpen = lyricsOpen
+
         val accent1 = config.accentColorArgb.toInt()
         val accent2 = config.accentSecondaryArgb.toInt()
         val textColor = config.fontColorArgb.toInt()
 
         val bgColors = when (config.style) {
-            DynamicIslandStyle.IOS_CLASSIC -> intArrayOf(0xF00A0B0E.toInt(), 0xF013151B.toInt())
+            DynamicIslandStyle.IOS_CLASSIC -> intArrayOf(0xF8060709.toInt(), 0xF80B0C10.toInt())
             DynamicIslandStyle.GRADIENT_DUO -> intArrayOf(
-                ColorUtils.setAlphaComponent(accent1, 238),
-                ColorUtils.setAlphaComponent(accent2, 230),
+                ColorUtils.setAlphaComponent(accent1, 240),
+                ColorUtils.setAlphaComponent(accent2, 232),
             )
             DynamicIslandStyle.LIQUID_GLASS -> intArrayOf(
-                0xEC141A26.toInt(),
-                ColorUtils.blendARGB(0xEC141A26.toInt(), accent1, 0.38f),
-                0xEC10141E.toInt(),
+                0xF20B0D12.toInt(),
+                ColorUtils.blendARGB(0xF20B0D12.toInt(), accent1, 0.24f),
+                0xF207090D.toInt(),
             )
             DynamicIslandStyle.VINYL_NEON -> intArrayOf(
-                0xF50B0E17.toInt(),
-                ColorUtils.blendARGB(0xF5192338.toInt(), accent1, 0.30f),
+                0xF7080A10.toInt(),
+                ColorUtils.blendARGB(0xF7131B2C.toInt(), accent1, 0.28f),
             )
         }
         val strokeColor = when (config.style) {
             DynamicIslandStyle.VINYL_NEON -> accent1
-            DynamicIslandStyle.LIQUID_GLASS -> ColorUtils.setAlphaComponent(Color.WHITE, 115)
-            else -> ColorUtils.setAlphaComponent(Color.WHITE, 55)
+            DynamicIslandStyle.LIQUID_GLASS -> ColorUtils.setAlphaComponent(Color.WHITE, 64)
+            else -> ColorUtils.setAlphaComponent(Color.WHITE, 36)
         }
 
-        val radius = dp(if (expanded) 28f else 24f).toFloat()
+        val radius = dp(if (expanded) 28f else 22f).toFloat()
         cardContainer.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             bgColors,
@@ -599,48 +686,91 @@ private class IslandOverlayView(
         }
 
         val screenWidthPx = resources.displayMetrics.widthPixels
-        val baseWidth = if (expanded) 348f else 232f
-        val targetWidth = dp(baseWidth * config.scale).coerceAtMost(screenWidthPx - dp(24f))
+        val baseWidth = if (expanded) 348f else 208f
+        val targetWidth = dp(baseWidth * config.scale).coerceAtMost(screenWidthPx - dp(20f))
         cardContainer.layoutParams = (cardContainer.layoutParams as LayoutParams).apply {
             width = targetWidth
         }
 
-        val padH = dp(if (expanded) 16f else 12f)
-        val padV = dp(if (expanded) 14f else 8f)
+        val padH = dp(if (expanded) 18f else 10f)
+        val padV = dp(if (expanded) 16f else 8f)
         cardContainer.setPadding(padH, padV, padH, padV)
 
         collapsedRow.visibility = if (expanded) View.GONE else View.VISIBLE
         expandedCol.visibility = if (expanded) View.VISIBLE else View.GONE
 
-        collapsedTitle.text = track.title
-        collapsedTitle.setTextColor(textColor)
-        collapsedLyric.text = activeLyric.orEmpty()
-        collapsedLyric.setTextColor(accent2)
-        collapsedLyric.visibility = if (config.showMiniLyrics && !activeLyric.isNullOrBlank()) View.VISIBLE else View.GONE
-        collapsedVinyl.visibility = if (config.showVinylDisc) View.VISIBLE else View.GONE
-        collapsedSpectrum.visibility = if (config.showSpectrum) View.VISIBLE else View.GONE
+        val isVinylMode = config.style == DynamicIslandStyle.VINYL_NEON && config.showVinylDisc
+        collapsedArtwork.setMode(vinylMode = isVinylMode)
+        expandedArtwork.setMode(vinylMode = isVinylMode)
+        collapsedArtwork.visibility = if (config.showVinylDisc) View.VISIBLE else View.INVISIBLE
+        expandedArtwork.visibility = if (config.showVinylDisc) View.VISIBLE else View.GONE
+        collapsedArtwork.setArtwork(artworkBitmap)
+        expandedArtwork.setArtwork(artworkBitmap)
+        collapsedArtwork.setPlaying(!expanded && isVinylMode && player.isPlaying, isVinylMode)
+        expandedArtwork.setPlaying(expanded && isVinylMode && player.isPlaying, isVinylMode)
+
+        collapsedSpectrum.visibility = if (config.showSpectrum) View.VISIBLE else View.INVISIBLE
         collapsedSpectrum.setColors(accent2, accent1)
 
         expandedTitle.text = track.title
         expandedTitle.setTextColor(textColor)
         expandedArtist.text = track.artist
-        expandedArtist.setTextColor(ColorUtils.setAlphaComponent(textColor, 200))
-        expandedLyric.text = activeLyric.orEmpty()
-        expandedLyric.setTextColor(accent2)
-        expandedLyric.visibility = if (config.showMiniLyrics && !activeLyric.isNullOrBlank()) View.VISIBLE else View.GONE
-        expandedVinyl.visibility = if (config.showVinylDisc) View.VISIBLE else View.GONE
-        expandedSpectrum.visibility = if (config.showSpectrum) View.VISIBLE else View.GONE
+        expandedArtist.setTextColor(ColorUtils.setAlphaComponent(textColor, 172))
+        expandedSpectrum.visibility = if (config.showSpectrum) View.VISIBLE else View.INVISIBLE
         expandedSpectrum.setColors(accent2, accent1)
 
-        collapsedVinyl.setArtwork(artworkBitmap)
-        expandedVinyl.setArtwork(artworkBitmap)
-        collapsedVinyl.setPlaying(!expanded && config.showVinylDisc && player.isPlaying)
-        expandedVinyl.setPlaying(expanded && config.showVinylDisc && player.isPlaying)
+        // SeekBar capsule look
+        val trackBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(3f).toFloat()
+            setColor(ColorUtils.setAlphaComponent(textColor, 55))
+        }
+        val trackProgressFill = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(3f).toFloat()
+            setColor(if (config.style == DynamicIslandStyle.IOS_CLASSIC) textColor else accent2)
+        }
+        seekBar.progressDrawable = LayerDrawable(
+            arrayOf(
+                trackBg,
+                ClipDrawable(trackProgressFill, Gravity.START, ClipDrawable.HORIZONTAL),
+            ),
+        ).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
 
-        openBtn.setColorFilter(textColor)
-        openBtn.contentDescription = strings.diOpenPlayerCd
-        collapseBtn.setColorFilter(ColorUtils.setAlphaComponent(textColor, 190))
-        collapseBtn.contentDescription = strings.close
+        currentDurationMs = player.durationMs.coerceAtLeast(1L)
+        val pos = player.positionMs.coerceIn(0L, currentDurationMs)
+        posLabel.text = formatMillis(pos)
+        posLabel.setTextColor(ColorUtils.setAlphaComponent(textColor, 165))
+        remLabel.text = formatRemainingMillis(pos, currentDurationMs)
+        remLabel.setTextColor(ColorUtils.setAlphaComponent(textColor, 165))
+        if (!userSeeking) {
+            seekBar.progress = ((pos.toFloat() / currentDurationMs.toFloat()) * 1000f).roundToInt().coerceIn(0, 1000)
+        }
+
+        // Toggle between Default Timestamps (Ref Image 3) vs Progressive Synced Lyric (Ref Image 5)
+        if (lyricsOpen && expanded) {
+            posLabel.visibility = View.GONE
+            remLabel.visibility = View.GONE
+            expandedLyric.visibility = View.VISIBLE
+            expandedLyric.text = buildProgressiveLyricSpannable(
+                lyrics = lyrics,
+                positionMs = pos,
+                litColor = textColor,
+                mutedColor = ColorUtils.setAlphaComponent(textColor, 95),
+                fallbackText = lyrics.plainFallback?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+                    ?: strings.lyricsUnavailable,
+            )
+            (progressRow.layoutParams as LinearLayout.LayoutParams).topMargin = dp(8f)
+        } else {
+            posLabel.visibility = View.VISIBLE
+            remLabel.visibility = View.VISIBLE
+            expandedLyric.visibility = View.GONE
+            (progressRow.layoutParams as LinearLayout.LayoutParams).topMargin = dp(12f)
+        }
+
         prevBtn.setColorFilter(textColor)
         prevBtn.contentDescription = strings.previous
         nextBtn.setColorFilter(textColor)
@@ -648,50 +778,83 @@ private class IslandOverlayView(
         playPauseBtn.setColorFilter(textColor)
         playPauseBtn.contentDescription = if (player.isPlaying) strings.pause else strings.play
         playPauseBtn.setImageResource(
-            if (player.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            if (player.isPlaying) R.drawable.ic_island_pause else R.drawable.ic_island_play,
         )
-        playPauseBtn.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(ColorUtils.setAlphaComponent(accent1, 95))
+
+        lyricsToggleBtn.visibility = if (config.showMiniLyrics) View.VISIBLE else View.INVISIBLE
+        lyricsToggleBtn.contentDescription = strings.lyricsLabel
+        lyricsToggleBtn.setColorFilter(
+            if (lyricsOpen) textColor else ColorUtils.setAlphaComponent(textColor, 145),
+        )
+    }
+
+    private fun buildProgressiveLyricSpannable(
+        lyrics: LyricsState,
+        positionMs: Long,
+        litColor: Int,
+        mutedColor: Int,
+        fallbackText: String,
+    ): CharSequence {
+        val activeIdx = lyrics.activeLineIndex
+        val line: LyricLineUi = lyrics.lines.getOrNull(activeIdx)
+            ?: lyrics.lines.firstOrNull()
+            ?: return SpannableString(fallbackText).apply {
+                setSpan(ForegroundColorSpan(mutedColor), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+
+        if (activeIdx < 0) {
+            return SpannableString(line.text).apply {
+                setSpan(ForegroundColorSpan(mutedColor), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
 
-        currentDurationMs = player.durationMs.coerceAtLeast(1L)
-        val pos = player.positionMs.coerceIn(0L, currentDurationMs)
-        posLabel.text = formatMillis(pos)
-        posLabel.setTextColor(ColorUtils.setAlphaComponent(textColor, 185))
-        durLabel.text = formatMillis(currentDurationMs)
-        durLabel.setTextColor(ColorUtils.setAlphaComponent(textColor, 185))
-        if (!userSeeking) {
-            seekBar.progress = ((pos.toFloat() / currentDurationMs.toFloat()) * 1000f).roundToInt().coerceIn(0, 1000)
+        if (line.words.isNotEmpty()) {
+            val full = buildString {
+                line.words.forEach { append(it.text) }
+            }
+            val span = SpannableString(full)
+            var cursor = 0
+            line.words.forEachIndexed { wIdx, word ->
+                val end = (cursor + word.text.length).coerceAtMost(full.length)
+                val color = if (wIdx <= lyrics.activeWordIndex) litColor else mutedColor
+                span.setSpan(ForegroundColorSpan(color), cursor, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                cursor = end
+            }
+            return span
         }
-        seekBar.thumb?.setTint(accent2)
-        seekBar.progressDrawable?.setTint(accent2)
+
+        val text = line.text
+        if (text.isEmpty()) return ""
+        val nextStartMs = lyrics.lines.getOrNull(activeIdx + 1)?.startMs ?: (line.startMs + 4200L)
+        val lineDuration = (nextStartMs - line.startMs).coerceIn(800L, 9000L)
+        val frac = ((positionMs - line.startMs).toFloat() / lineDuration.toFloat()).coerceIn(0.08f, 1.0f)
+        val litCharCount = (text.length * frac).roundToInt().coerceIn(0, text.length)
+        return SpannableString(text).apply {
+            if (litCharCount > 0) {
+                setSpan(ForegroundColorSpan(litColor), 0, litCharCount, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (litCharCount < text.length) {
+                setSpan(ForegroundColorSpan(mutedColor), litCharCount, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
     }
 }
 
-private class VinylDiscView(context: Context) : FrameLayout(context) {
+private class IslandArtworkView(
+    context: Context,
+    private val cornerDp: Float,
+) : FrameLayout(context) {
     private val imageView: ImageView
     private val centerHole: View
     private var spinAnimator: ObjectAnimator? = null
     private var spinning = false
+    private var isVinylMode = false
 
     init {
-        val stroke = (1.5f * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0xFF121318.toInt())
-            setStroke(stroke, ColorUtils.setAlphaComponent(Color.WHITE, 90))
-        }
-        clipToOutline = true
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setOval(0, 0, view.width, view.height)
-            }
-        }
-
+        setMode(vinylMode = false)
         imageView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(android.R.drawable.ic_media_play)
+            setImageResource(R.drawable.ic_island_play)
             setColorFilter(Color.WHITE)
         }
         centerHole = View(context).apply {
@@ -700,6 +863,7 @@ private class VinylDiscView(context: Context) : FrameLayout(context) {
                 setColor(0xFF0A0B0E.toInt())
                 setStroke(1, ColorUtils.setAlphaComponent(Color.WHITE, 160))
             }
+            visibility = View.GONE
         }
         addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         val holeSize = (7f * resources.displayMetrics.density).roundToInt().coerceAtLeast(6)
@@ -709,20 +873,47 @@ private class VinylDiscView(context: Context) : FrameLayout(context) {
         )
     }
 
+    fun setMode(vinylMode: Boolean) {
+        if (vinylMode == isVinylMode && outlineProvider != null) return
+        isVinylMode = vinylMode
+        clipToOutline = true
+        val radiusPx = cornerDp * resources.displayMetrics.density
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                if (vinylMode) {
+                    outline.setOval(0, 0, view.width, view.height)
+                } else {
+                    outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                }
+            }
+        }
+        background = GradientDrawable().apply {
+            shape = if (vinylMode) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+            if (!vinylMode) this.cornerRadius = radiusPx
+            setColor(0xFF1A1C22.toInt())
+        }
+        centerHole.visibility = if (vinylMode) View.VISIBLE else View.GONE
+        if (!vinylMode) {
+            rotation = 0f
+        }
+        invalidateOutline()
+    }
+
     fun setArtwork(bitmap: Bitmap?) {
         if (bitmap != null) {
             imageView.clearColorFilter()
             imageView.setImageBitmap(bitmap)
         } else {
-            imageView.setImageResource(android.R.drawable.ic_media_play)
+            imageView.setImageResource(R.drawable.ic_island_play)
             imageView.setColorFilter(Color.WHITE)
         }
     }
 
-    fun setPlaying(playing: Boolean) {
-        if (playing == spinning) return
-        spinning = playing
-        if (playing) {
+    fun setPlaying(playing: Boolean, vinylMode: Boolean) {
+        val shouldSpin = playing && vinylMode
+        if (shouldSpin == spinning) return
+        spinning = shouldSpin
+        if (shouldSpin) {
             val anim = spinAnimator ?: ObjectAnimator.ofFloat(this, ROTATION, rotation, rotation + 360f).apply {
                 duration = 8000L
                 repeatCount = ObjectAnimator.INFINITE
@@ -741,12 +932,12 @@ private class IslandSpectrumView(
     private val barCount: Int,
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var levels: List<Float> = List(barCount) { 0.1f }
-    private var primaryColor = 0xFF9AC5FF.toInt()
-    private var secondaryColor = 0xFF5A9DF8.toInt()
+    private var levels: List<Float> = List(barCount) { 0.25f }
+    private var primaryColor = 0xFFD9C7BD.toInt()
+    private var secondaryColor = 0xFFA38F85.toInt()
 
     fun setLevels(newLevels: List<Float>) {
-        levels = if (newLevels.isEmpty()) List(barCount) { 0.1f } else newLevels.take(barCount)
+        levels = if (newLevels.isEmpty()) List(barCount) { 0.25f } else newLevels.take(barCount)
         invalidate()
     }
 
@@ -761,11 +952,11 @@ private class IslandSpectrumView(
         val totalW = width.toFloat()
         val totalH = height.toFloat()
         if (totalW <= 0f || totalH <= 0f) return
-        val gap = (totalW / count) * 0.32f
-        val barW = ((totalW - gap * (count - 1)) / count).coerceAtLeast(2f)
+        val gap = (totalW / count) * 0.36f
+        val barW = ((totalW - gap * (count - 1)) / count).coerceAtLeast(2.2f)
 
         levels.forEachIndexed { idx, raw ->
-            val level = raw.coerceIn(0.12f, 1.0f)
+            val level = raw.coerceIn(0.18f, 1.0f)
             val barH = totalH * level
             val x = idx * (barW + gap)
             val y = (totalH - barH) / 2f

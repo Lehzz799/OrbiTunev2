@@ -167,6 +167,21 @@ data class SearchHistoryEntity(
     val searchedAt: Long = System.currentTimeMillis(),
 )
 
+@Entity(
+    tableName = "listening_stats",
+    primaryKeys = ["trackId", "dayKey"],
+)
+data class ListeningStatEntity(
+    val trackId: String,
+    val dayKey: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String,
+    val durationListenedMs: Long,
+    val playCount: Int,
+    val lastPlayedAt: Long,
+)
+
 data class PlaylistSummaryRow(
     val id: Long,
     val name: String,

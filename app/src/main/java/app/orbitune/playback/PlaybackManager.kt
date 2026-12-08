@@ -3,7 +3,10 @@ package app.orbitune.playback
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.drawable.BitmapDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -13,12 +16,15 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.palette.graphics.Palette
+import app.orbitune.core.LyricsTranslator
 import app.orbitune.core.YouTubeClientManager
 import app.orbitune.data.db.LibraryRepository
+import app.orbitune.data.model.AudioPlaybackConfig
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DownloadTaskState
 import app.orbitune.data.model.LyricLineUi
 import app.orbitune.data.model.LyricsState
+import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.RepeatMode
 import app.orbitune.data.model.SleepTimerState
 import app.orbitune.data.model.Track
@@ -43,7 +49,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,6 +79,7 @@ class PlaybackManager(
     private val prefs: OrbiTunePreferences,
     val spectrumProcessor: SpectrumAudioProcessor,
     private val stringsProvider: () -> AppStrings = { IndonesianStrings },
+    private val audioEffects: OrbiTuneAudioEffects? = null,
 ) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, throwable ->
@@ -87,6 +97,8 @@ class PlaybackManager(
     private var controllerInitializing = false
     private var playJob: Job? = null
     private var lyricsJob: Job? = null
+    private var translateJob: Job? = null
+    private var fadeInJob: Job? = null
     private var sleepTimerJob: Job? = null
     private val imageLoader = ImageLoader(context)
 
@@ -107,10 +119,59 @@ class PlaybackManager(
 
     private var pendingTrackAfterConnect: Track? = null
 
+    @Volatile
+    private var latestNpConfig = NowPlayingConfig()
+
+    @Volatile
+    private var latestAudioConfig = AudioPlaybackConfig()
+
+    @Volatile
+    private var favoriteIdsCache: Set<String> = emptySet()
+
+    private var crossfadeTriggeredTrackId: String? = null
+    private var lastTickElapsedMs: Long = 0L
+    private var pendingListeningSliceMs: Long = 0L
+    private var pendingListeningTrack: Track? = null
+
     init {
         refreshDownloads()
         connectController()
+        observeSettingsAndFavorites()
         startPositionTicker()
+    }
+
+    fun isTrackFavorite(trackId: String): Boolean = trackId in favoriteIdsCache
+
+    private fun observeSettingsAndFavorites() {
+        scope.launch {
+            libraryRepository.favorites.collect { favs ->
+                favoriteIdsCache = favs.mapTo(HashSet()) { it.id }
+            }
+        }
+        scope.launch {
+            prefs.audioPlaybackConfig.collectLatest { cfg ->
+                latestAudioConfig = cfg
+                audioEffects?.setNormalizationEnabled(cfg.volumeNormalization)
+                if (cfg.crossfadeSec == 0) {
+                    mediaController?.volume = 1f
+                }
+            }
+        }
+        scope.launch {
+            prefs.nowPlayingConfig.collectLatest { cfg ->
+                val prev = latestNpConfig
+                latestNpConfig = cfg
+                if (prev.lyricsSyncOffsetMs != cfg.lyricsSyncOffsetMs) {
+                    updateActiveLyricIndices(_playerState.value.positionMs)
+                }
+                if (prev.lyricsTranslationEnabled != cfg.lyricsTranslationEnabled ||
+                    prev.lyricsTranslationLang != cfg.lyricsTranslationLang ||
+                    prev.lyricsRomanizationEnabled != cfg.lyricsRomanizationEnabled
+                ) {
+                    applyTranslationsIfEnabled()
+                }
+            }
+        }
     }
 
     fun refreshDownloads() {
@@ -168,6 +229,9 @@ class PlaybackManager(
             _playerState.update { it.copy(isPlaying = isPlaying) }
             if (!isPlaying) {
                 spectrumProcessor.clearLevels()
+                flushListeningSlice()
+            } else {
+                lastTickElapsedMs = SystemClock.elapsedRealtime()
             }
         }
 
@@ -192,17 +256,72 @@ class PlaybackManager(
     }
 
     private fun startPositionTicker() {
+        lastTickElapsedMs = SystemClock.elapsedRealtime()
         scope.launch {
             while (true) {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val delta = (nowElapsed - lastTickElapsedMs).coerceIn(0L, 1000L)
+                lastTickElapsedMs = nowElapsed
+
                 val mc = mediaController
-                if (mc != null && _playerState.value.currentTrack != null) {
+                val track = _playerState.value.currentTrack
+                if (mc != null && track != null) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.takeIf { it > 0L }
-                        ?: (_playerState.value.currentTrack?.durationSec?.toLong()?.times(1000L) ?: 0L)
+                        ?: (track.durationSec.toLong() * 1000L)
                     _playerState.update { it.copy(positionMs = pos, durationMs = dur) }
                     updateActiveLyricIndices(pos)
+
+                    if (mc.isPlaying) {
+                        if (pendingListeningTrack?.id != track.id) {
+                            flushListeningSlice()
+                            pendingListeningTrack = track
+                        }
+                        pendingListeningSliceMs += delta
+                        if (pendingListeningSliceMs >= 5_000L) {
+                            flushListeningSlice()
+                        }
+                    }
+
+                    // Crossfade volume ramp near end of track
+                    val crossfadeSec = latestAudioConfig.crossfadeSec
+                    if (crossfadeSec > 0 && mc.isPlaying && dur > crossfadeSec * 1000L + 1500L &&
+                        _playerState.value.repeatMode != RepeatMode.ONE && hasNextTrack()
+                    ) {
+                        val crossfadeMs = crossfadeSec * 1000L
+                        val remaining = dur - pos
+                        if (remaining in 1..crossfadeMs) {
+                            val ratio = (remaining.toFloat() / crossfadeMs.toFloat()).coerceIn(0.08f, 1f)
+                            mc.volume = ratio
+                            if (remaining <= 260L && crossfadeTriggeredTrackId != track.id) {
+                                crossfadeTriggeredTrackId = track.id
+                                skipNext(fadeIn = true)
+                            }
+                        } else if (fadeInJob?.isActive != true) {
+                            mc.volume = 1f
+                        }
+                    } else if (fadeInJob?.isActive != true) {
+                        mc.volume = 1f
+                    }
                 }
-                delay(200L)
+                delay(100L)
+            }
+        }
+    }
+
+    private fun flushListeningSlice() {
+        val sliceMs = pendingListeningSliceMs
+        val track = pendingListeningTrack
+        pendingListeningSliceMs = 0L
+        if (track != null && sliceMs >= 400L) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    libraryRepository.recordListeningSlice(
+                        track = track,
+                        deltaMs = sliceMs,
+                        incrementPlay = false,
+                    )
+                }
             }
         }
     }
@@ -292,12 +411,12 @@ class PlaybackManager(
         }
     }
 
-    fun jumpToQueueIndex(index: Int) {
+    fun jumpToQueueIndex(index: Int, fadeIn: Boolean = false) {
         val st = _playerState.value
         if (index !in st.queue.indices) return
         val track = st.queue[index]
         _playerState.update { it.copy(currentIndex = index, currentTrack = track, errorMessage = null) }
-        loadAndPlayTrack(track)
+        loadAndPlayTrack(track, fadeIn = fadeIn)
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -319,6 +438,7 @@ class PlaybackManager(
         val removingCurrent = index == st.currentIndex
         list.removeAt(index)
         if (list.isEmpty()) {
+            flushListeningSlice()
             mediaController?.stop()
             _playerState.value = PlayerUiState()
             _lyricsState.value = LyricsState()
@@ -361,7 +481,7 @@ class PlaybackManager(
         updateActiveLyricIndices(target)
     }
 
-    fun skipNext() {
+    fun skipNext(fadeIn: Boolean = false) {
         val st = _playerState.value
         if (st.queue.isEmpty()) return
         val nextIndex = when {
@@ -373,7 +493,7 @@ class PlaybackManager(
             st.repeatMode == RepeatMode.ALL -> 0
             else -> return
         }
-        jumpToQueueIndex(nextIndex)
+        jumpToQueueIndex(nextIndex, fadeIn = fadeIn)
     }
 
     fun skipPrevious() {
@@ -411,6 +531,7 @@ class PlaybackManager(
     }
 
     private fun handleTrackEnded() {
+        flushListeningSlice()
         if (_sleepTimerState.value.isActive && _sleepTimerState.value.finishCurrentSong) {
             cancelSleepTimer()
             mediaController?.pause()
@@ -429,7 +550,11 @@ class PlaybackManager(
         }
     }
 
-    private fun loadAndPlayTrack(track: Track) {
+    private fun loadAndPlayTrack(track: Track, fadeIn: Boolean = false) {
+        flushListeningSlice()
+        pendingListeningTrack = track
+        crossfadeTriggeredTrackId = null
+
         val mc = mediaController
         if (mc == null) {
             pendingTrackAfterConnect = track
@@ -437,6 +562,7 @@ class PlaybackManager(
             return
         }
         playJob?.cancel()
+        fadeInJob?.cancel()
         _playerState.update {
             it.copy(
                 currentTrack = track,
@@ -475,6 +601,11 @@ class PlaybackManager(
 
                         mc.setMediaItem(mediaItem)
                         mc.prepare()
+                        if (fadeIn && latestAudioConfig.crossfadeSec > 0) {
+                            startFadeIn(mc, latestAudioConfig.crossfadeSec)
+                        } else {
+                            mc.volume = 1f
+                        }
                         mc.play()
                     }.onFailure { err ->
                         _playerState.update {
@@ -508,17 +639,43 @@ class PlaybackManager(
         }
     }
 
+    private fun startFadeIn(mc: MediaController, crossfadeSec: Int) {
+        fadeInJob?.cancel()
+        val durationMs = (crossfadeSec * 600L).coerceIn(500L, 2200L)
+        fadeInJob = scope.launch {
+            val steps = 14
+            val stepDelay = durationMs / steps
+            for (i in 1..steps) {
+                mc.volume = (0.15f + 0.85f * (i.toFloat() / steps)).coerceIn(0.15f, 1f)
+                delay(stepDelay)
+            }
+            mc.volume = 1f
+        }
+    }
+
+    private fun resolveEffectiveAudioQuality(): AudioQuality {
+        val cfg = latestAudioConfig
+        return if (isOnWifiOrEthernet()) cfg.wifiQuality else cfg.cellularQuality
+    }
+
+    private fun isOnWifiOrEthernet(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val net = cm.activeNetwork ?: return true
+        val caps = cm.getNetworkCapabilities(net) ?: return true
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
     private suspend fun resolvePlayableUri(track: Track): Result<Uri> {
         return try {
             if (track.isLocal && !track.localUri.isNullOrBlank()) {
                 return Result.success(Uri.parse(track.localUri))
             }
-            // ALWAYS check MusicDownloader cache first before streaming.
             val cachedFile = musicDownloader.downloadedFile(track.id)
             if (cachedFile != null && cachedFile.exists()) {
                 return Result.success(Uri.fromFile(cachedFile))
             }
-            val quality = prefs.audioQuality.first()
+            val quality = resolveEffectiveAudioQuality()
             ytManager.resolveStreamUrl(track.id, quality).map { Uri.parse(it.url) }
         } catch (ce: CancellationException) {
             throw ce
@@ -535,7 +692,7 @@ class PlaybackManager(
             _activeDownloads.update {
                 it + (track.id to DownloadTaskState(track.id, track.title, track.artist, 0f))
             }
-            val quality: AudioQuality = prefs.audioQuality.first()
+            val quality: AudioQuality = resolveEffectiveAudioQuality()
             val ref = SongRef(
                 videoId = track.id,
                 title = track.title,
@@ -545,7 +702,6 @@ class PlaybackManager(
             val result = musicDownloader.download(
                 song = ref,
                 resolve = { videoId ->
-                    // Always resolve fresh expiring stream URL at download time.
                     ytManager.resolveStreamUrl(videoId, quality).getOrNull()
                 },
                 onProgress = { downloaded, total ->
@@ -613,7 +769,6 @@ class PlaybackManager(
                     _sleepTimerState.update { it.copy(remainingMillis = remaining) }
                 }
                 if (_sleepTimerState.value.finishCurrentSong && _playerState.value.isPlaying) {
-                    // Wait until track ends; handled in handleTrackEnded()
                     return@launch
                 }
                 mediaController?.pause()
@@ -629,6 +784,7 @@ class PlaybackManager(
 
     private fun loadLyricsForTrack(track: Track) {
         lyricsJob?.cancel()
+        translateJob?.cancel()
         if (track.isLocal) {
             _lyricsState.value = LyricsState(trackId = track.id, isLoading = false)
             return
@@ -682,6 +838,7 @@ class PlaybackManager(
                         hasWordTimings = hasWords,
                     )
                     updateActiveLyricIndices(_playerState.value.positionMs)
+                    applyTranslationsIfEnabled()
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -691,14 +848,72 @@ class PlaybackManager(
         }
     }
 
+    private fun applyTranslationsIfEnabled() {
+        translateJob?.cancel()
+        val st = _lyricsState.value
+        val trackId = st.trackId ?: return
+        if (st.lines.isEmpty()) return
+
+        val wantTranslate = latestNpConfig.lyricsTranslationEnabled
+        val wantRomanize = latestNpConfig.lyricsRomanizationEnabled
+        val targetLang = latestNpConfig.lyricsTranslationLang
+
+        if (!wantTranslate && !wantRomanize) {
+            if (st.lines.any { it.translatedText != null || it.romanizedText != null } || st.isTranslating) {
+                _lyricsState.update { current ->
+                    current.copy(
+                        isTranslating = false,
+                        translationLang = null,
+                        lines = current.lines.map { it.copy(translatedText = null, romanizedText = null) },
+                    )
+                }
+            }
+            return
+        }
+
+        translateJob = scope.launch {
+            _lyricsState.update { it.copy(isTranslating = true, translationLang = targetLang) }
+            val texts = st.lines.map { line ->
+                line.text.ifBlank { line.words.joinToString(" ") { it.text } }
+            }
+            val translated = LyricsTranslator.translateLines(
+                trackId = trackId,
+                lines = texts,
+                targetLang = targetLang,
+                wantTranslation = wantTranslate,
+                wantRomanization = wantRomanize,
+            )
+            _lyricsState.update { current ->
+                if (current.trackId != trackId) return@update current
+                val updatedLines = if (translated.size == current.lines.size) {
+                    current.lines.mapIndexed { idx, line ->
+                        line.copy(
+                            translatedText = if (wantTranslate) translated[idx].translatedText else null,
+                            romanizedText = if (wantRomanize) translated[idx].romanizedText else null,
+                        )
+                    }
+                } else {
+                    current.lines
+                }
+                current.copy(
+                    isTranslating = false,
+                    translationLang = if (wantTranslate) targetLang else null,
+                    lines = updatedLines,
+                )
+            }
+        }
+    }
+
     private fun updateActiveLyricIndices(positionMs: Long) {
         val state = _lyricsState.value
         val lines = state.lines
         if (lines.isEmpty()) return
 
+        val adjustedPosMs = (positionMs + latestNpConfig.lyricsSyncOffsetMs).coerceAtLeast(0L)
+
         var lineIdx = -1
         for (i in lines.indices) {
-            if (lines[i].startMs <= positionMs) {
+            if (lines[i].startMs <= adjustedPosMs) {
                 lineIdx = i
             } else {
                 break
@@ -709,7 +924,7 @@ class PlaybackManager(
         if (lineIdx >= 0) {
             val words = lines[lineIdx].words
             for (j in words.indices) {
-                if (words[j].startMs <= positionMs) {
+                if (words[j].startMs <= adjustedPosMs) {
                     wordIdx = j
                 } else {
                     break
@@ -740,17 +955,19 @@ class PlaybackManager(
                 val res = imageLoader.execute(req) as? SuccessResult ?: return@runCatching
                 val bitmap = (res.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching
                 val palette = Palette.from(bitmap).generate()
-                val c1 = palette.vibrantSwatch?.rgb
-                    ?: palette.dominantSwatch?.rgb
-                    ?: 0xFF284B76.toInt()
-                val c2 = palette.darkVibrantSwatch?.rgb
+                val primaryBg = palette.dominantSwatch?.rgb
                     ?: palette.mutedSwatch?.rgb
-                    ?: 0xFF1B324E.toInt()
-                val c3 = palette.lightVibrantSwatch?.rgb
-                    ?: palette.darkMutedSwatch?.rgb
-                    ?: 0xFF4777B8.toInt()
+                    ?: palette.vibrantSwatch?.rgb
+                    ?: 0xFF284B76.toInt()
+                val midTint = palette.mutedSwatch?.rgb
+                    ?: palette.lightMutedSwatch?.rgb
+                    ?: palette.vibrantSwatch?.rgb
+                    ?: primaryBg
+                val deepTint = palette.darkMutedSwatch?.rgb
+                    ?: palette.darkVibrantSwatch?.rgb
+                    ?: primaryBg
                 _playerState.update {
-                    it.copy(gradientColors = listOf(Color(c1), Color(c3), Color(c2)))
+                    it.copy(gradientColors = listOf(Color(primaryBg), Color(midTint), Color(deepTint)))
                 }
             }
         }

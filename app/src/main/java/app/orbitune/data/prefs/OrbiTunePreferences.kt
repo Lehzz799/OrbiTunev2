@@ -11,11 +11,14 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.orbitune.data.model.AppThemeMode
+import app.orbitune.data.model.AppearancePreset
+import app.orbitune.data.model.AudioPlaybackConfig
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.model.DynamicIslandStyle
 import app.orbitune.data.model.LandscapeLyricsSide
 import app.orbitune.data.model.NowPlayingConfig
+import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.SeekBarStyle
 import app.orbitune.data.model.UserAccountState
@@ -30,6 +33,10 @@ class OrbiTunePreferences(private val context: Context) {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
+        val AUDIO_WIFI_QUALITY = stringPreferencesKey("audio_wifi_quality")
+        val AUDIO_CELL_QUALITY = stringPreferencesKey("audio_cell_quality")
+        val AUDIO_CROSSFADE_SEC = intPreferencesKey("audio_crossfade_sec")
+        val AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val YT_COOKIE = stringPreferencesKey("yt_cookie")
         val ACCOUNT_NAME = stringPreferencesKey("account_name")
@@ -54,6 +61,14 @@ class OrbiTunePreferences(private val context: Context) {
         val NP_CUSTOM_FONT_NAME = stringPreferencesKey("np_custom_font_name")
         val NP_LANDSCAPE_LYRICS_SIDE = stringPreferencesKey("np_landscape_lyrics_side")
         val NP_BOTTOM_BLUR = booleanPreferencesKey("np_bottom_blur")
+        val NP_MAIN_TEXT_SCALE = floatPreferencesKey("np_main_text_scale")
+        val NP_LYRIC_TEXT_SCALE = floatPreferencesKey("np_lyric_text_scale")
+        val NP_LYRICS_TRANSLATE = booleanPreferencesKey("np_lyrics_translate")
+        val NP_LYRICS_TRANSLATE_LANG = stringPreferencesKey("np_lyrics_translate_lang")
+        val NP_LYRICS_ROMANIZE = booleanPreferencesKey("np_lyrics_romanize")
+        val NP_LYRICS_SYNC_OFFSET_MS = longPreferencesKey("np_lyrics_sync_offset_ms")
+        val NP_LOCK_SCREEN_LYRICS = booleanPreferencesKey("np_lock_screen_lyrics")
+        val NP_COVER_STYLE = stringPreferencesKey("np_cover_style")
     }
 
     val onboardingCompleted: Flow<Boolean> =
@@ -71,6 +86,23 @@ class OrbiTunePreferences(private val context: Context) {
             runCatching {
                 AudioQuality.valueOf(prefs[Keys.AUDIO_QUALITY] ?: AudioQuality.HIGH.name)
             }.getOrDefault(AudioQuality.HIGH)
+        }
+
+    val audioPlaybackConfig: Flow<AudioPlaybackConfig> =
+        context.dataStore.data.map { prefs ->
+            val legacyQuality = runCatching {
+                AudioQuality.valueOf(prefs[Keys.AUDIO_QUALITY] ?: AudioQuality.HIGH.name)
+            }.getOrDefault(AudioQuality.HIGH)
+            AudioPlaybackConfig(
+                wifiQuality = runCatching {
+                    AudioQuality.valueOf(prefs[Keys.AUDIO_WIFI_QUALITY] ?: legacyQuality.name)
+                }.getOrDefault(legacyQuality),
+                cellularQuality = runCatching {
+                    AudioQuality.valueOf(prefs[Keys.AUDIO_CELL_QUALITY] ?: AudioQuality.MEDIUM.name)
+                }.getOrDefault(AudioQuality.MEDIUM),
+                crossfadeSec = (prefs[Keys.AUDIO_CROSSFADE_SEC] ?: 0).coerceIn(0, 8),
+                volumeNormalization = prefs[Keys.AUDIO_NORMALIZATION] ?: false,
+            )
         }
 
     val appLanguage: Flow<AppLanguage> =
@@ -148,6 +180,18 @@ class OrbiTunePreferences(private val context: Context) {
                     )
                 }.getOrDefault(LandscapeLyricsSide.RIGHT),
                 bottomBlurEnabled = prefs[Keys.NP_BOTTOM_BLUR] ?: true,
+                mainTextScale = (prefs[Keys.NP_MAIN_TEXT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+                lyricTextScale = (prefs[Keys.NP_LYRIC_TEXT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.40f),
+                lyricsTranslationEnabled = prefs[Keys.NP_LYRICS_TRANSLATE] ?: false,
+                lyricsTranslationLang = prefs[Keys.NP_LYRICS_TRANSLATE_LANG]?.takeIf { it.isNotBlank() } ?: "id",
+                lyricsRomanizationEnabled = prefs[Keys.NP_LYRICS_ROMANIZE] ?: false,
+                lyricsSyncOffsetMs = (prefs[Keys.NP_LYRICS_SYNC_OFFSET_MS] ?: 0L).coerceIn(-2000L, 2000L),
+                lockScreenLyricsEnabled = prefs[Keys.NP_LOCK_SCREEN_LYRICS] ?: false,
+                nowPlayingCoverStyle = runCatching {
+                    NowPlayingCoverStyle.valueOf(
+                        prefs[Keys.NP_COVER_STYLE] ?: NowPlayingCoverStyle.FULL_BLEED_TOP.name,
+                    )
+                }.getOrDefault(NowPlayingCoverStyle.FULL_BLEED_TOP),
             )
         }
 
@@ -160,7 +204,20 @@ class OrbiTunePreferences(private val context: Context) {
     }
 
     suspend fun setAudioQuality(quality: AudioQuality) {
-        context.dataStore.edit { it[Keys.AUDIO_QUALITY] = quality.name }
+        context.dataStore.edit {
+            it[Keys.AUDIO_QUALITY] = quality.name
+            it[Keys.AUDIO_WIFI_QUALITY] = quality.name
+        }
+    }
+
+    suspend fun updateAudioPlaybackConfig(config: AudioPlaybackConfig) {
+        context.dataStore.edit {
+            it[Keys.AUDIO_QUALITY] = config.wifiQuality.name
+            it[Keys.AUDIO_WIFI_QUALITY] = config.wifiQuality.name
+            it[Keys.AUDIO_CELL_QUALITY] = config.cellularQuality.name
+            it[Keys.AUDIO_CROSSFADE_SEC] = config.crossfadeSec.coerceIn(0, 8)
+            it[Keys.AUDIO_NORMALIZATION] = config.volumeNormalization
+        }
     }
 
     suspend fun setAppLanguage(language: AppLanguage) {
@@ -233,6 +290,65 @@ class OrbiTunePreferences(private val context: Context) {
             }
             it[Keys.NP_LANDSCAPE_LYRICS_SIDE] = config.landscapeLyricsSide.name
             it[Keys.NP_BOTTOM_BLUR] = config.bottomBlurEnabled
+            it[Keys.NP_MAIN_TEXT_SCALE] = config.mainTextScale.coerceIn(0.85f, 1.25f)
+            it[Keys.NP_LYRIC_TEXT_SCALE] = config.lyricTextScale.coerceIn(0.80f, 1.40f)
+            it[Keys.NP_LYRICS_TRANSLATE] = config.lyricsTranslationEnabled
+            it[Keys.NP_LYRICS_TRANSLATE_LANG] = config.lyricsTranslationLang.ifBlank { "id" }
+            it[Keys.NP_LYRICS_ROMANIZE] = config.lyricsRomanizationEnabled
+            it[Keys.NP_LYRICS_SYNC_OFFSET_MS] = config.lyricsSyncOffsetMs.coerceIn(-2000L, 2000L)
+            it[Keys.NP_LOCK_SCREEN_LYRICS] = config.lockScreenLyricsEnabled
+            it[Keys.NP_COVER_STYLE] = config.nowPlayingCoverStyle.name
+        }
+    }
+
+    suspend fun applyAppearancePreset(preset: AppearancePreset, current: NowPlayingConfig) {
+        when (preset) {
+            AppearancePreset.MINIMAL_LIGHT -> {
+                setThemeMode(AppThemeMode.WHITE)
+                updateNowPlayingConfig(
+                    current.copy(
+                        seekBarStyle = SeekBarStyle.CLASSIC_CAPSULE,
+                        fontPreset = PlayerFontPreset.SANSERIFFIC,
+                        fontWeightLevel = 600,
+                        nowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
+                        bottomBlurEnabled = true,
+                        mainTextScale = 1.0f,
+                        lyricTextScale = 1.0f,
+                    ),
+                )
+            }
+            AppearancePreset.AMOLED_DARK -> {
+                setThemeMode(AppThemeMode.AMOLED)
+                updateNowPlayingConfig(
+                    current.copy(
+                        seekBarStyle = SeekBarStyle.NEON_GLOW,
+                        fontPreset = PlayerFontPreset.SYSTEM_DEFAULT,
+                        fontWeightLevel = 600,
+                        nowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
+                        bottomBlurEnabled = true,
+                        mainTextScale = 1.0f,
+                        lyricTextScale = 1.05f,
+                    ),
+                )
+            }
+            AppearancePreset.SERIF_CLASSIC -> {
+                setThemeMode(AppThemeMode.DARK_ORIGINAL)
+                updateNowPlayingConfig(
+                    current.copy(
+                        seekBarStyle = SeekBarStyle.CLASSIC_CAPSULE,
+                        fontPreset = PlayerFontPreset.ROMAN_SERIF,
+                        fontWeightLevel = 500,
+                        nowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
+                        bottomBlurEnabled = true,
+                        mainTextScale = 1.0f,
+                        lyricTextScale = 1.05f,
+                    ),
+                )
+            }
+            AppearancePreset.RESET_DEFAULT -> {
+                setThemeMode(AppThemeMode.WHITE)
+                updateNowPlayingConfig(NowPlayingConfig())
+            }
         }
     }
 }

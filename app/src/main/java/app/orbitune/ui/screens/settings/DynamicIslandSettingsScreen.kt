@@ -10,8 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,12 +23,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -66,12 +67,20 @@ import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.i18n.formatLocalized
 import app.orbitune.overlay.canDrawSystemOverlays
 import app.orbitune.playback.PlayerUiState
+import app.orbitune.ui.components.CustomizerSelectionDialog
+import app.orbitune.ui.components.CustomizerTriggerRow
+import app.orbitune.ui.components.DialogChoiceCard
 import app.orbitune.ui.components.DynamicIslandOverlay
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class DynamicIslandPopupKind {
+    STYLE,
+    SCALE,
+    COLORS,
+}
+
 @Composable
 fun DynamicIslandSettingsScreen(
     prefs: OrbiTunePreferences,
@@ -94,6 +103,7 @@ fun DynamicIslandSettingsScreen(
     val scope = rememberCoroutineScope()
 
     var hasOverlayPerm by remember { mutableStateOf(canDrawSystemOverlays(context)) }
+    var activePopup by remember { mutableStateOf<DynamicIslandPopupKind?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -292,7 +302,39 @@ fun DynamicIslandSettingsScreen(
             }
         }
 
-        // Style, Size, Colors & Toggles
+        // Sleek Pop-Up Triggers for Style, Size, Colors
+        item {
+            SettingsGroupCard {
+                CustomizerTriggerRow(
+                    icon = Icons.Filled.Style,
+                    iconTint = Color(0xFF5A9DF8),
+                    title = s.diStyleSection,
+                    currentValue = s.islandStyleLabel(dynamicIslandConfig.style),
+                    testTag = "di_open_style_popup",
+                    onClick = { activePopup = DynamicIslandPopupKind.STYLE },
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                CustomizerTriggerRow(
+                    icon = Icons.Filled.AspectRatio,
+                    iconTint = Color(0xFF34C759),
+                    title = formatLocalized(s.diScaleFmt, (dynamicIslandConfig.scale * 100).roundToInt()),
+                    currentValue = s.tapToSelectOption,
+                    testTag = "di_open_scale_popup",
+                    onClick = { activePopup = DynamicIslandPopupKind.SCALE },
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                CustomizerTriggerRow(
+                    icon = Icons.Filled.ColorLens,
+                    iconTint = Color(0xFFBF5AF2),
+                    title = "${s.diAccentPrimary} • ${s.diFontColor}",
+                    currentValue = s.tapToSelectOption,
+                    testTag = "di_open_colors_popup",
+                    onClick = { activePopup = DynamicIslandPopupKind.COLORS },
+                )
+            }
+        }
+
+        // Switches (Mini Lyrics, Cover / Vinyl, Spectrum)
         item {
             Surface(
                 modifier = Modifier
@@ -301,32 +343,54 @@ fun DynamicIslandSettingsScreen(
                 shape = RoundedCornerShape(24.dp),
                 color = colors.surface,
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(s.diStyleSection, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        DynamicIslandStyle.entries.forEach { st ->
-                            FilterChip(
-                                selected = dynamicIslandConfig.style == st,
-                                onClick = {
-                                    scope.launch {
-                                        prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(style = st))
-                                    }
-                                },
-                                label = { Text(s.islandStyleLabel(st)) },
-                            )
-                        }
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    IslandSwitchRow(s.diToggleMiniLyrics, dynamicIslandConfig.showMiniLyrics) { v ->
+                        scope.launch { prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(showMiniLyrics = v)) }
                     }
+                    HorizontalDivider(color = colors.divider)
+                    IslandSwitchRow(s.diToggleVinyl, dynamicIslandConfig.showVinylDisc) { v ->
+                        scope.launch { prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(showVinylDisc = v)) }
+                    }
+                    HorizontalDivider(color = colors.divider)
+                    IslandSwitchRow(s.diToggleSpectrum, dynamicIslandConfig.showSpectrum) { v ->
+                        scope.launch { prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(showSpectrum = v)) }
+                    }
+                }
+            }
+        }
+    }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = formatLocalized(s.diScaleFmt, (dynamicIslandConfig.scale * 100).roundToInt()),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.textPrimary,
-                    )
+    // Pop-Up Dialogs
+    when (activePopup) {
+        DynamicIslandPopupKind.STYLE -> {
+            CustomizerSelectionDialog(
+                title = s.diStyleSection,
+                onDismiss = { activePopup = null },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DynamicIslandStyle.entries.forEach { st ->
+                        DialogChoiceCard(
+                            title = s.islandStyleLabel(st),
+                            selected = dynamicIslandConfig.style == st,
+                            testTag = "di_style_${st.name.lowercase()}",
+                            onClick = {
+                                scope.launch {
+                                    prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(style = st))
+                                }
+                                activePopup = null
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        DynamicIslandPopupKind.SCALE -> {
+            CustomizerSelectionDialog(
+                title = formatLocalized(s.diScaleFmt, (dynamicIslandConfig.scale * 100).roundToInt()),
+                onDismiss = { activePopup = null },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Slider(
                         value = dynamicIslandConfig.scale,
                         onValueChange = { scale ->
@@ -337,10 +401,17 @@ fun DynamicIslandSettingsScreen(
                         valueRange = 0.8f..1.3f,
                         colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent),
                     )
+                }
+            }
+        }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+        DynamicIslandPopupKind.COLORS -> {
+            CustomizerSelectionDialog(
+                title = s.diAccentPrimary,
+                onDismiss = { activePopup = null },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(s.diAccentPrimary, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
                     ColorSwatchRow(
                         swatches = accentSwatches,
                         selectedArgb = dynamicIslandConfig.accentColorArgb,
@@ -352,9 +423,7 @@ fun DynamicIslandSettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
                     Text(s.diAccentSecondary, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
                     ColorSwatchRow(
                         swatches = accentSwatches,
                         selectedArgb = dynamicIslandConfig.accentSecondaryArgb,
@@ -366,9 +435,7 @@ fun DynamicIslandSettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
                     Text(s.diFontColor, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
                     ColorSwatchRow(
                         swatches = fontSwatches,
                         selectedArgb = dynamicIslandConfig.fontColorArgb,
@@ -379,20 +446,11 @@ fun DynamicIslandSettingsScreen(
                             prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(fontColorArgb = argb))
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    IslandSwitchRow(s.diToggleMiniLyrics, dynamicIslandConfig.showMiniLyrics) { v ->
-                        scope.launch { prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(showMiniLyrics = v)) }
-                    }
-                    IslandSwitchRow(s.diToggleVinyl, dynamicIslandConfig.showVinylDisc) { v ->
-                        scope.launch { prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(showVinylDisc = v)) }
-                    }
-                    IslandSwitchRow(s.diToggleSpectrum, dynamicIslandConfig.showSpectrum) { v ->
-                        scope.launch { prefs.updateDynamicIslandConfig(dynamicIslandConfig.copy(showSpectrum = v)) }
-                    }
                 }
             }
         }
+
+        null -> Unit
     }
 }
 
@@ -404,12 +462,12 @@ private fun ColorSwatchRow(
     activeRing: Color,
     onSelect: (Long) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         swatches.forEach { argb ->
             val selected = selectedArgb == argb
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(Color(argb))
                     .border(
@@ -425,7 +483,7 @@ private fun ColorSwatchRow(
                         imageVector = Icons.Filled.Check,
                         contentDescription = null,
                         tint = if (argb == 0xFF000000L) Color.White else Color.Black,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                 }
             }
@@ -443,7 +501,7 @@ private fun IslandSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
