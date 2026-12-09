@@ -17,6 +17,7 @@ import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.model.DynamicIslandStyle
 import app.orbitune.data.model.LandscapeLyricsSide
+import app.orbitune.data.model.LyricsRenderEngine
 import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.data.model.PlayerFontPreset
@@ -72,6 +73,8 @@ class OrbiTunePreferences(private val context: Context) {
         val NP_LYRICS_SYNC_OFFSET_MS = longPreferencesKey("np_lyrics_sync_offset_ms")
         val NP_LOCK_SCREEN_LYRICS = booleanPreferencesKey("np_lock_screen_lyrics")
         val NP_COVER_STYLE = stringPreferencesKey("np_cover_style")
+        val NP_LYRICS_RENDER_ENGINE = stringPreferencesKey("np_lyrics_render_engine")
+        val NP_LYRICS_ZEN_AUTO_HIDE = booleanPreferencesKey("np_lyrics_zen_auto_hide")
         val DI_AUVALYS_CONFIG_JSON = stringPreferencesKey("di_auvalys_config_json")
     }
 
@@ -210,6 +213,12 @@ class OrbiTunePreferences(private val context: Context) {
                         prefs[Keys.NP_COVER_STYLE] ?: NowPlayingCoverStyle.FULL_BLEED_TOP.name,
                     )
                 }.getOrDefault(NowPlayingCoverStyle.FULL_BLEED_TOP),
+                lyricsRenderEngine = runCatching {
+                    LyricsRenderEngine.valueOf(
+                        prefs[Keys.NP_LYRICS_RENDER_ENGINE] ?: LyricsRenderEngine.V2_WORD_BY_WORD.name,
+                    )
+                }.getOrDefault(LyricsRenderEngine.V2_WORD_BY_WORD),
+                lyricsZenAutoHide = prefs[Keys.NP_LYRICS_ZEN_AUTO_HIDE] ?: true,
             )
         }
 
@@ -342,6 +351,8 @@ class OrbiTunePreferences(private val context: Context) {
             it[Keys.NP_LYRICS_SYNC_OFFSET_MS] = config.lyricsSyncOffsetMs.coerceIn(-2000L, 2000L)
             it[Keys.NP_LOCK_SCREEN_LYRICS] = config.lockScreenLyricsEnabled
             it[Keys.NP_COVER_STYLE] = config.nowPlayingCoverStyle.name
+            it[Keys.NP_LYRICS_RENDER_ENGINE] = config.lyricsRenderEngine.name
+            it[Keys.NP_LYRICS_ZEN_AUTO_HIDE] = config.lyricsZenAutoHide
         }
     }
 

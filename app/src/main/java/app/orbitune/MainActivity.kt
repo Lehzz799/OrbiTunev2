@@ -479,6 +479,8 @@ private fun OrbiTuneRoot(
                                 onSkipPrevious = { app.playbackManager.skipPrevious() },
                                 onSeekTo = { app.playbackManager.seekTo(it) },
                                 onBack = { navController.popBackStack() },
+                                favoriteIds = favoriteIds,
+                                onToggleFavorite = { app.playbackManager.toggleCurrentFavorite() },
                             )
                         }
 
@@ -738,6 +740,9 @@ private fun OrbiTuneRoot(
                 onOpenSleepTimer = { showSleepTimerSheet = true },
                 onOpenShareLyricCard = { showShareLyricCard = true },
                 onClose = { showFullLyrics = false },
+                onSearchManualLyrics = { qTitle, qArtist ->
+                    app.playbackManager.searchManualLyrics(qTitle, qArtist)
+                },
             )
         }
     }

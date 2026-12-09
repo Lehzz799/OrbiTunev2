@@ -134,6 +134,8 @@ fun DynamicIslandAuvalysPreviews(
     onSkipPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    favoriteIds: Set<String> = emptySet(),
+    onToggleFavorite: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val colors = LocalOrbiTuneColors.current
@@ -187,6 +189,7 @@ fun DynamicIslandAuvalysPreviews(
 
     var open by remember { mutableStateOf(false) }
     var samplePlaying by remember { mutableStateOf(true) }
+    var sampleFavorite by remember { mutableStateOf(false) }
     var samplePositionMs by remember { mutableLongStateOf(42_000L) }
     var liquidLight by remember { mutableStateOf<Boolean?>(null) }
 
@@ -261,6 +264,7 @@ fun DynamicIslandAuvalysPreviews(
         f.positionMs = posMs
         f.durationMs = durMs
         f.hasNext = true
+        f.isFavorite = if (realTrack != null) realTrack.id in favoriteIds else sampleFavorite
         f.spinDeg = SpinClock.angle()
         f.lyricPage = page.value()
 
@@ -377,6 +381,9 @@ fun DynamicIslandAuvalysPreviews(
                                 }
                                 r.hitNext.contains(x, y) -> {
                                     if (hasRealTrack) onSkipNext() else samplePositionMs = 0L
+                                }
+                                r.hitFavorite.contains(x, y) -> {
+                                    if (hasRealTrack) onToggleFavorite() else sampleFavorite = !sampleFavorite
                                 }
                             }
                         }

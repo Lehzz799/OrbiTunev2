@@ -199,13 +199,16 @@ class SystemDynamicIslandController(
 
         scope.launch {
             combine(
-                playbackManager.playerState,
-                playbackManager.lyricsState,
+                combine(
+                    playbackManager.playerState,
+                    playbackManager.lyricsState,
+                    playbackManager.favoriteIds,
+                ) { player, lyrics, favIds -> Triple(player, lyrics, favIds) },
                 configFlow,
                 foregroundFlow,
                 stringsFlow,
-            ) { player, lyrics, cfg, inForeground, strings ->
-                OverlaySnapshot(player, lyrics, cfg, inForeground, strings)
+            ) { triple, cfg, inForeground, strings ->
+                OverlaySnapshot(triple.first, triple.second, triple.third, cfg, inForeground, strings)
             }.collectLatest { snap ->
                 safe { onSnapshot(snap) }
             }
@@ -248,6 +251,7 @@ class SystemDynamicIslandController(
             frame.titleArtist = if (artist.isEmpty()) title else "$title - $artist"
         }
         frame.hasNext = playbackManager.hasNextTrack()
+        frame.isFavorite = id != null && id in snap.favoriteIds
 
         val playing = snap.player.isPlaying
         if (playing != frame.playing) {
@@ -1102,6 +1106,7 @@ class SystemDynamicIslandController(
                         r.hitPlay.contains(x, y) -> pressedButton = 1
                         r.hitNext.contains(x, y) -> pressedButton = 2
                         r.hitLyrics.contains(x, y) -> pressedButton = 3
+                        r.hitFavorite.contains(x, y) -> pressedButton = 4
                     }
                 } else if (r.hitLyrics.contains(x, y)) {
                     pressedButton = 3
@@ -1160,6 +1165,11 @@ class SystemDynamicIslandController(
                         page.animateTo(if (page.target > 0.5f) 0f else 1f)
                         restartAutoClose(2)
                     }
+                    !moved && button == 4 -> {
+                        haptic(v, HapticFeedbackConstants.VIRTUAL_KEY)
+                        playbackManager.toggleCurrentFavorite()
+                        restartAutoClose(2)
+                    }
                     !moved && frame.lyricPage > 0.5f -> {
                         page.animateTo(0f)
                         restartAutoClose(2)
@@ -1202,6 +1212,7 @@ class SystemDynamicIslandController(
     private data class OverlaySnapshot(
         val player: PlayerUiState,
         val lyrics: LyricsState,
+        val favoriteIds: Set<String>,
         val config: IslandConfig,
         val inForeground: Boolean,
         val strings: AppStrings,

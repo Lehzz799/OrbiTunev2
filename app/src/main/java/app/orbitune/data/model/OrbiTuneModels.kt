@@ -134,6 +134,12 @@ enum class AppearancePreset {
     RESET_DEFAULT,
 }
 
+enum class LyricsRenderEngine {
+    CLASSIC,
+    V2_WORD_BY_WORD,
+    ENHANCED_GLOW,
+}
+
 @Serializable
 data class NowPlayingConfig(
     val seekBarStyle: SeekBarStyle = SeekBarStyle.CLASSIC_CAPSULE,
@@ -151,6 +157,8 @@ data class NowPlayingConfig(
     val lyricsSyncOffsetMs: Long = 0L,
     val lockScreenLyricsEnabled: Boolean = false,
     val nowPlayingCoverStyle: NowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
+    val lyricsRenderEngine: LyricsRenderEngine = LyricsRenderEngine.V2_WORD_BY_WORD,
+    val lyricsZenAutoHide: Boolean = true,
 )
 
 @Serializable
@@ -189,6 +197,10 @@ data class LyricLineUi(
     val words: List<LyricsFormat.WordTiming> = emptyList(),
     val translatedText: String? = null,
     val romanizedText: String? = null,
+    val endMs: Long = 0L,
+    val isInstrumental: Boolean = false,
+    val singers: List<String> = emptyList(),
+    val alignment: Int = 0, // 0 = Start (Vocal 1), 1 = End (Vocal 2), 2 = Center (Chorus/All)
 )
 
 data class LyricsState(
@@ -201,6 +213,9 @@ data class LyricsState(
     val plainFallback: String? = null,
     val activeLineIndex: Int = -1,
     val activeWordIndex: Int = -1,
+    val providerName: String? = null,
+    val isSearchingManual: Boolean = false,
+    val manualSearchError: String? = null,
 )
 
 data class TopTrackStat(

@@ -16,6 +16,7 @@ import android.text.TextPaint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -80,6 +82,81 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+private enum class ShareGlassStyle {
+    FROSTED_DARK,
+    FROSTED_LIGHT,
+    CLEAR_GLASS,
+    DEEP_BLUR,
+    COVER_TINT,
+}
+
+private fun ShareGlassStyle.label(s: AppStrings): String = when (this) {
+    ShareGlassStyle.FROSTED_DARK -> s.shareStyleFrostedDark
+    ShareGlassStyle.FROSTED_LIGHT -> s.shareStyleFrostedLight
+    ShareGlassStyle.CLEAR_GLASS -> s.shareStyleClearGlass
+    ShareGlassStyle.DEEP_BLUR -> s.shareStyleDeepBlur
+    ShareGlassStyle.COVER_TINT -> s.shareStyleCoverTint
+}
+
+private data class ShareCardVisualSpec(
+    val bgTop: Color,
+    val bgBottom: Color,
+    val glassPanelFill: Color,
+    val glassBorder: Color,
+    val inkColor: Color,
+)
+
+private fun resolveShareCardVisuals(
+    style: ShareGlassStyle,
+    primaryColor: Color,
+    secondaryColor: Color,
+): ShareCardVisualSpec {
+    return when (style) {
+        ShareGlassStyle.FROSTED_DARK -> ShareCardVisualSpec(
+            bgTop = Color(0xFF151923),
+            bgBottom = Color(0xFF0B0E14),
+            glassPanelFill = Color(0xFF232938).copy(alpha = 0.72f),
+            glassBorder = Color.White.copy(alpha = 0.18f),
+            inkColor = Color.White,
+        )
+        ShareGlassStyle.FROSTED_LIGHT -> ShareCardVisualSpec(
+            bgTop = Color(0xFFF3F6FB),
+            bgBottom = Color(0xFFE0E7F3),
+            glassPanelFill = Color.White.copy(alpha = 0.80f),
+            glassBorder = Color(0xFF12151B).copy(alpha = 0.12f),
+            inkColor = Color(0xFF12151B),
+        )
+        ShareGlassStyle.CLEAR_GLASS -> ShareCardVisualSpec(
+            bgTop = primaryColor.copy(alpha = 0.88f),
+            bgBottom = secondaryColor.copy(alpha = 0.94f),
+            glassPanelFill = Color.White.copy(alpha = 0.14f),
+            glassBorder = Color.White.copy(alpha = 0.34f),
+            inkColor = if (ColorUtils.calculateLuminance(primaryColor.toArgb()) > 0.56) {
+                Color(0xFF12151B)
+            } else {
+                Color.White
+            },
+        )
+        ShareGlassStyle.DEEP_BLUR -> ShareCardVisualSpec(
+            bgTop = Color(0xFF1A142B),
+            bgBottom = Color(0xFF0A0D18),
+            glassPanelFill = primaryColor.copy(alpha = 0.24f),
+            glassBorder = Color.White.copy(alpha = 0.16f),
+            inkColor = Color.White,
+        )
+        ShareGlassStyle.COVER_TINT -> {
+            val isLight = ColorUtils.calculateLuminance(primaryColor.toArgb()) > 0.45
+            ShareCardVisualSpec(
+                bgTop = primaryColor,
+                bgBottom = secondaryColor,
+                glassPanelFill = if (isLight) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.20f),
+                glassBorder = Color.White.copy(alpha = 0.20f),
+                inkColor = if (isLight) Color(0xFF12151B) else Color.White,
+            )
+        }
+    }
+}
+
 @Composable
 fun ShareLyricCardDialog(
     track: Track,
@@ -92,8 +169,14 @@ fun ShareLyricCardDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val lines = lyricsState.lines
-    val initialIdx = lyricsState.activeLineIndex.takeIf { it in lines.indices } ?: 0
+    val lines = remember(lyricsState.lines) {
+        lyricsState.lines.filter { !it.isInstrumental && it.text.isNotBlank() }
+    }
+    val activeOriginalLine = lyricsState.lines.getOrNull(lyricsState.activeLineIndex)
+    val initialIdx = remember(lines, activeOriginalLine) {
+        val exact = activeOriginalLine?.let { lines.indexOf(it) } ?: -1
+        if (exact in lines.indices) exact else 0
+    }
     val selectedIndices = remember(track.id, lines.size) {
         mutableStateListOf<Int>().apply {
             if (lines.isNotEmpty()) {
@@ -105,14 +188,15 @@ fun ShareLyricCardDialog(
     var includeTranslation by remember {
         mutableStateOf(lines.any { !it.translatedText.isNullOrBlank() })
     }
+    var selectedStyle by remember { mutableStateOf(ShareGlassStyle.COVER_TINT) }
     var isExporting by remember { mutableStateOf(false) }
 
     val primaryColor = paletteColors.getOrElse(0) { Color(0xFF1F3B5C) }
     val secondaryColor = paletteColors.getOrElse(2) { Color(0xFF121A2B) }
-    val isLightCard = remember(primaryColor) {
-        ColorUtils.calculateLuminance(primaryColor.toArgb()) > 0.45
+    val visuals = remember(selectedStyle, primaryColor, secondaryColor) {
+        resolveShareCardVisuals(selectedStyle, primaryColor, secondaryColor)
     }
-    val cardTextColor = if (isLightCard) Color(0xFF12151B) else Color.White
+    val cardTextColor = visuals.inkColor
 
     Dialog(onDismissRequest = { if (!isExporting) onDismiss() }) {
         Surface(
@@ -138,83 +222,144 @@ fun ShareLyricCardDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Live Preview Card
+                // Glass Style Selector Chips
+                Text(
+                    text = s.shareCardStyleTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ShareGlassStyle.entries.forEach { style ->
+                        val active = style == selectedStyle
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (active) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            },
+                            modifier = Modifier
+                                .border(
+                                    width = if (active) 1.5.dp else 1.dp,
+                                    color = if (active) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                )
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { selectedStyle = style }
+                                .testTag("share_glass_style_${style.name.lowercase()}"),
+                        ) {
+                            Text(
+                                text = style.label(s),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Live Preview Card with Glass Frame
                 val orderedSelected = selectedIndices.sorted().mapNotNull { lines.getOrNull(it) }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Brush.verticalGradient(listOf(primaryColor, secondaryColor)))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
-                        .padding(16.dp),
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.verticalGradient(listOf(visuals.bgTop, visuals.bgBottom)))
+                        .padding(8.dp),
                 ) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(
-                                model = track.thumbnailUrl,
-                                contentDescription = track.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(cardTextColor.copy(alpha = 0.12f)),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = cardTextColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(visuals.glassPanelFill)
+                            .border(1.dp, visuals.glassBorder, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                    ) {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AsyncImage(
+                                    model = track.thumbnailUrl,
+                                    contentDescription = track.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(cardTextColor.copy(alpha = 0.12f)),
                                 )
-                                Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cardTextColor.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        if (orderedSelected.isEmpty()) {
-                            Text(
-                                text = s.lyricsUnavailable,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = cardTextColor.copy(alpha = 0.7f),
-                            )
-                        } else {
-                            orderedSelected.forEach { line ->
-                                Text(
-                                    text = line.text,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cardTextColor,
-                                )
-                                if (includeTranslation && !line.translatedText.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = line.translatedText,
+                                        text = track.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cardTextColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = track.artist,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = cardTextColor.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
                             }
-                        }
 
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "OrbiTune",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = cardTextColor.copy(alpha = 0.55f),
-                        )
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            if (orderedSelected.isEmpty()) {
+                                Text(
+                                    text = s.lyricsUnavailable,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cardTextColor.copy(alpha = 0.7f),
+                                )
+                            } else {
+                                orderedSelected.forEach { line ->
+                                    Text(
+                                        text = line.text,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cardTextColor,
+                                    )
+                                    if (includeTranslation && !line.translatedText.isNullOrBlank()) {
+                                        Text(
+                                            text = line.translatedText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cardTextColor.copy(alpha = 0.72f),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "OrbiTune",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = cardTextColor.copy(alpha = 0.58f),
+                            )
+                        }
                     }
                 }
 
@@ -245,7 +390,7 @@ fun ShareLyricCardDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 190.dp),
+                        .heightIn(max = 180.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     itemsIndexed(lines, key = { idx, item -> "pick_${idx}_${item.startMs}" }) { idx, line ->
@@ -310,8 +455,7 @@ fun ShareLyricCardDialog(
                                     track = track,
                                     lines = orderedSelected,
                                     includeTranslation = includeTranslation,
-                                    primaryColor = primaryColor,
-                                    secondaryColor = secondaryColor,
+                                    visuals = visuals,
                                     strings = s,
                                 )
                                 isExporting = false
@@ -345,16 +489,15 @@ private suspend fun exportAndShareLyricCard(
     track: Track,
     lines: List<LyricLineUi>,
     includeTranslation: Boolean,
-    primaryColor: Color,
-    secondaryColor: Color,
+    visuals: ShareCardVisualSpec,
     strings: AppStrings,
 ): Boolean = withContext(Dispatchers.IO) {
     runCatching {
         val coverBitmap = loadBitmapForCard(context, track.thumbnailUrl)
         val width = 1080
-        val padding = 88f
-        val isLight = ColorUtils.calculateLuminance(primaryColor.toArgb()) > 0.45
-        val inkColor = if (isLight) android.graphics.Color.rgb(18, 21, 27) else android.graphics.Color.WHITE
+        val outerMargin = 44f
+        val padding = 92f
+        val inkColor = visuals.inkColor.toArgb()
         val mutedInk = ColorUtils.setAlphaComponent(inkColor, 185)
 
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -385,7 +528,7 @@ private suspend fun exportAndShareLyricCard(
         val lyricsContentHeight = layouts.sumOf { (q, t) ->
             q.height + (t?.height?.plus(12) ?: 0) + 32
         }
-        val height = (400 + lyricsContentHeight).coerceIn(760, 1850)
+        val height = (420 + lyricsContentHeight).coerceIn(780, 1900)
 
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -393,12 +536,31 @@ private suspend fun exportAndShareLyricCard(
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
-                intArrayOf(primaryColor.toArgb(), secondaryColor.toArgb()),
+                intArrayOf(visuals.bgTop.toArgb(), visuals.bgBottom.toArgb()),
                 null,
                 Shader.TileMode.CLAMP,
             )
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        // Inner Frosted Glass Panel + Rim
+        val glassRect = RectF(
+            outerMargin,
+            outerMargin,
+            width - outerMargin,
+            height - outerMargin,
+        )
+        val glassFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = visuals.glassPanelFill.toArgb()
+        }
+        canvas.drawRoundRect(glassRect, 48f, 48f, glassFillPaint)
+
+        val glassStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = visuals.glassBorder.toArgb()
+        }
+        canvas.drawRoundRect(glassRect, 48f, 48f, glassStrokePaint)
 
         // Header: Artwork + Title + Artist
         val artSize = 132f
@@ -450,11 +612,11 @@ private suspend fun exportAndShareLyricCard(
 
         // Footer watermark
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ColorUtils.setAlphaComponent(inkColor, 145)
+            color = ColorUtils.setAlphaComponent(inkColor, 155)
             textSize = 30f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("OrbiTune", padding, height - 64f, brandPaint)
+        canvas.drawText("OrbiTune", padding, height - outerMargin - 42f, brandPaint)
 
         shareBitmapAsPng(
             context = context,

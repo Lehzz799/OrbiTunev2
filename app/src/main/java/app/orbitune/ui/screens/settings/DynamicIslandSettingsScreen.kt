@@ -160,6 +160,8 @@ fun DynamicIslandSettingsScreen(
     onSeekTo: (Long) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    favoriteIds: Set<String> = emptySet(),
+    onToggleFavorite: () -> Unit = {},
 ) {
     val colors = LocalOrbiTuneColors.current
     val context = LocalContext.current
@@ -405,6 +407,8 @@ fun DynamicIslandSettingsScreen(
                         onSkipNext = onSkipNext,
                         onSkipPrevious = onSkipPrevious,
                         onSeekTo = onSeekTo,
+                        favoriteIds = favoriteIds,
+                        onToggleFavorite = onToggleFavorite,
                     )
                 }
             }

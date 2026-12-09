@@ -32,6 +32,7 @@ import app.orbitune.data.model.toTrack
 import app.orbitune.data.prefs.OrbiTunePreferences
 import app.orbitune.i18n.AppStrings
 import app.orbitune.i18n.IndonesianStrings
+import app.orbitune.lyrics.KordexLyricsParser
 import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -39,6 +40,7 @@ import com.lehzz.lyrics.LyricsEngine
 import com.lehzz.unduh.DownloadedSong
 import com.lehzz.unduh.MusicDownloader
 import com.lehzz.unduh.SongRef
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -128,7 +130,16 @@ class PlaybackManager(
     @Volatile
     private var favoriteIdsCache: Set<String> = emptySet()
 
+    private val _favoriteIds = MutableStateFlow<Set<String>>(emptySet())
+    val favoriteIds: StateFlow<Set<String>> = _favoriteIds.asStateFlow()
+
     private var crossfadeTriggeredTrackId: String? = null
+    private var preResolveJob: Job? = null
+    private var preResolvedForTrackId: String? = null
+    private var upcomingShuffleIndex: Int? = null
+    private val preResolvedUris = ConcurrentHashMap<String, Pair<Uri, Long>>()
+    private var lastEndedKey: String? = null
+    private var lastEndedAtMs: Long = 0L
     private var lastTickElapsedMs: Long = 0L
     private var pendingListeningSliceMs: Long = 0L
     private var pendingListeningTrack: Track? = null
@@ -142,10 +153,35 @@ class PlaybackManager(
 
     fun isTrackFavorite(trackId: String): Boolean = trackId in favoriteIdsCache
 
+    fun toggleCurrentFavorite() {
+        val track = _playerState.value.currentTrack ?: return
+        scope.launch {
+            val isNowFav = libraryRepository.toggleFavorite(track)
+            if (!track.isLocal && !ytManager.youtube.cookie.isNullOrBlank()) {
+                runCatching { ytManager.setLiked(track.id, isNowFav) }
+            }
+        }
+    }
+
+    private fun syncControllerRepeatMode() {
+        val exoRepeat = if (shouldUseNativeRepeatOne(_playerState.value, _sleepTimerState.value)) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+        mediaController?.let { mc ->
+            if (mc.repeatMode != exoRepeat) {
+                mc.repeatMode = exoRepeat
+            }
+        }
+    }
+
     private fun observeSettingsAndFavorites() {
         scope.launch {
             libraryRepository.favorites.collect { favs ->
-                favoriteIdsCache = favs.mapTo(HashSet()) { it.id }
+                val ids = favs.mapTo(HashSet()) { it.id }
+                favoriteIdsCache = ids
+                _favoriteIds.value = ids
             }
         }
         scope.launch {
@@ -244,13 +280,50 @@ class PlaybackManager(
             }
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                handleNativeAutoLoop(newPosition.positionMs.coerceAtLeast(0L))
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
+            _playerState.value.currentTrack?.id?.let { preResolvedUris.remove(it) }
             _playerState.update {
                 it.copy(
                     isBuffering = false,
                     isPlaying = false,
                     errorMessage = error.localizedMessage ?: stringsProvider().errorPlayAudio,
                 )
+            }
+        }
+    }
+
+    fun notifyTrackEndedFromService() {
+        handleTrackEnded()
+    }
+
+    fun notifyAutoTransitionFromService(newPosMs: Long) {
+        handleNativeAutoLoop(newPosMs.coerceAtLeast(0L))
+    }
+
+    private fun handleNativeAutoLoop(newPosMs: Long) {
+        flushListeningSlice()
+        val track = _playerState.value.currentTrack
+        _playerState.update { it.copy(positionMs = newPosMs) }
+        updateActiveLyricIndices(newPosMs)
+        if (track != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    libraryRepository.recordListeningSlice(
+                        track = track,
+                        deltaMs = 0L,
+                        incrementPlay = true,
+                    )
+                }
             }
         }
     }
@@ -280,6 +353,20 @@ class PlaybackManager(
                         pendingListeningSliceMs += delta
                         if (pendingListeningSliceMs >= 5_000L) {
                             flushListeningSlice()
+                        }
+                    }
+
+                    // Pre-resolve upcoming track stream URL near track end for minimal transition gap
+                    if (mc.isPlaying && dur > 8_000L && (dur - pos) in 1L..6_000L &&
+                        !shouldUseNativeRepeatOne(_playerState.value, _sleepTimerState.value)
+                    ) {
+                        val nextTrack = peekNextTrack()
+                        if (nextTrack != null && !nextTrack.isLocal && preResolvedForTrackId != nextTrack.id) {
+                            preResolvedForTrackId = nextTrack.id
+                            preResolveJob?.cancel()
+                            preResolveJob = scope.launch(Dispatchers.IO) {
+                                resolvePlayableUri(nextTrack)
+                            }
                         }
                     }
 
@@ -484,16 +571,32 @@ class PlaybackManager(
     fun skipNext(fadeIn: Boolean = false) {
         val st = _playerState.value
         if (st.queue.isEmpty()) return
-        val nextIndex = when {
+        val nextIndex = computeNextIndex(st) ?: return
+        upcomingShuffleIndex = null
+        jumpToQueueIndex(nextIndex, fadeIn = fadeIn)
+    }
+
+    private fun computeNextIndex(st: PlayerUiState): Int? {
+        return when {
             st.shuffleEnabled && st.queue.size > 1 -> {
-                val candidates = st.queue.indices.filter { it != st.currentIndex }
-                candidates.random()
+                val cached = upcomingShuffleIndex?.takeIf { it in st.queue.indices && it != st.currentIndex }
+                if (cached != null) {
+                    cached
+                } else {
+                    val candidates = st.queue.indices.filter { it != st.currentIndex }
+                    candidates.random().also { upcomingShuffleIndex = it }
+                }
             }
             st.currentIndex + 1 < st.queue.size -> st.currentIndex + 1
             st.repeatMode == RepeatMode.ALL -> 0
-            else -> return
+            else -> null
         }
-        jumpToQueueIndex(nextIndex, fadeIn = fadeIn)
+    }
+
+    private fun peekNextTrack(): Track? {
+        val st = _playerState.value
+        val idx = computeNextIndex(st) ?: return null
+        return st.queue.getOrNull(idx)
     }
 
     fun skipPrevious() {
@@ -512,10 +615,12 @@ class PlaybackManager(
                 return
             }
         }
+        upcomingShuffleIndex = null
         jumpToQueueIndex(prevIndex)
     }
 
     fun toggleShuffle() {
+        upcomingShuffleIndex = null
         _playerState.update { it.copy(shuffleEnabled = !it.shuffleEnabled) }
     }
 
@@ -528,21 +633,43 @@ class PlaybackManager(
             }
             st.copy(repeatMode = next)
         }
+        syncControllerRepeatMode()
     }
 
     private fun handleTrackEnded() {
+        val st = _playerState.value
+        val trackKey = "${st.currentTrack?.id}_${st.currentIndex}"
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (lastEndedKey == trackKey && nowElapsed - lastEndedAtMs < 650L) {
+            return
+        }
+        lastEndedKey = trackKey
+        lastEndedAtMs = nowElapsed
+
         flushListeningSlice()
         if (_sleepTimerState.value.isActive && _sleepTimerState.value.finishCurrentSong) {
             cancelSleepTimer()
             mediaController?.pause()
             return
         }
-        val st = _playerState.value
-        if (st.repeatMode == RepeatMode.ONE) {
-            seekTo(0L)
-            mediaController?.play()
+
+        if (st.repeatMode == RepeatMode.ONE || (st.repeatMode == RepeatMode.ALL && st.queue.size == 1)) {
+            val mc = mediaController
+            if (mc != null && mc.mediaItemCount > 0) {
+                syncControllerRepeatMode()
+                mc.seekTo(0L)
+                if (mc.playbackState == Player.STATE_ENDED || mc.playbackState == Player.STATE_IDLE) {
+                    mc.prepare()
+                }
+                mc.play()
+                _playerState.update { it.copy(positionMs = 0L, isPlaying = true) }
+                updateActiveLyricIndices(0L)
+            } else {
+                st.currentTrack?.let { loadAndPlayTrack(it) }
+            }
             return
         }
+
         if (hasNextTrack()) {
             skipNext()
         } else {
@@ -554,6 +681,9 @@ class PlaybackManager(
         flushListeningSlice()
         pendingListeningTrack = track
         crossfadeTriggeredTrackId = null
+        preResolvedForTrackId = null
+        upcomingShuffleIndex = null
+        lastEndedKey = null
 
         val mc = mediaController
         if (mc == null) {
@@ -599,6 +729,7 @@ class PlaybackManager(
                             .setMediaMetadata(metadata)
                             .build()
 
+                        syncControllerRepeatMode()
                         mc.setMediaItem(mediaItem)
                         mc.prepare()
                         if (fadeIn && latestAudioConfig.crossfadeSec > 0) {
@@ -608,6 +739,7 @@ class PlaybackManager(
                         }
                         mc.play()
                     }.onFailure { err ->
+                        preResolvedUris.remove(track.id)
                         _playerState.update {
                             it.copy(
                                 isBuffering = false,
@@ -675,8 +807,16 @@ class PlaybackManager(
             if (cachedFile != null && cachedFile.exists()) {
                 return Result.success(Uri.fromFile(cachedFile))
             }
+            val preCached = preResolvedUris[track.id]
+            if (preCached != null && SystemClock.elapsedRealtime() - preCached.second < 20 * 60_000L) {
+                return Result.success(preCached.first)
+            }
             val quality = resolveEffectiveAudioQuality()
-            ytManager.resolveStreamUrl(track.id, quality).map { Uri.parse(it.url) }
+            ytManager.resolveStreamUrl(track.id, quality).map { stream ->
+                Uri.parse(stream.url).also { uri ->
+                    preResolvedUris[track.id] = uri to SystemClock.elapsedRealtime()
+                }
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -760,6 +900,7 @@ class PlaybackManager(
             remainingMillis = totalMs,
             finishCurrentSong = finishCurrentSong,
         )
+        syncControllerRepeatMode()
         if (minutes > 0) {
             sleepTimerJob = scope.launch {
                 var remaining = totalMs
@@ -780,6 +921,7 @@ class PlaybackManager(
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         _sleepTimerState.value = SleepTimerState()
+        syncControllerRepeatMode()
     }
 
     private fun loadLyricsForTrack(track: Track) {
@@ -809,43 +951,108 @@ class PlaybackManager(
                         trackId = track.id,
                         isLoading = false,
                         plainFallback = ytPlain,
+                        providerName = if (!ytPlain.isNullOrBlank()) "YouTube Music" else null,
                     )
                     return@launch
                 }
 
-                val hasWords = LyricsEngine.hasWordTimings(lrc)
-                val wordMap = if (hasWords) LyricsEngine.wordTimings(lrc) else emptyMap()
-                val parsed = LyricsEngine.parseLines(lrc)
-                val lines = parsed.map { (startMs, text) ->
-                    LyricLineUi(
-                        startMs = startMs,
-                        text = text,
-                        words = wordMap[startMs].orEmpty(),
-                    )
-                }.filter { it.text.isNotBlank() || it.words.isNotEmpty() }
-
-                if (lines.isEmpty()) {
-                    _lyricsState.value = LyricsState(
-                        trackId = track.id,
-                        isLoading = false,
-                        plainFallback = LyricsEngine.stripWordTags(lrc),
-                    )
-                } else {
-                    _lyricsState.value = LyricsState(
-                        trackId = track.id,
-                        isLoading = false,
-                        lines = lines,
-                        hasWordTimings = hasWords,
-                    )
-                    updateActiveLyricIndices(_playerState.value.positionMs)
-                    applyTranslationsIfEnabled()
-                }
+                applyParsedLyrics(
+                    trackId = track.id,
+                    rawLyrics = lrc,
+                    durationMs = track.durationSec * 1000L,
+                    providerName = inferLyricsSourceLabel(lrc),
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
                 _lyricsState.value = LyricsState(trackId = track.id, isLoading = false)
             }
         }
+    }
+
+    fun searchManualLyrics(queryTitle: String, queryArtist: String) {
+        val currentTrack = _playerState.value.currentTrack ?: return
+        val cleanTitle = queryTitle.trim()
+        val cleanArtist = queryArtist.trim()
+        if (cleanTitle.isEmpty() && cleanArtist.isEmpty()) return
+
+        lyricsJob?.cancel()
+        translateJob?.cancel()
+        _lyricsState.update { it.copy(isSearchingManual = true, manualSearchError = null) }
+
+        lyricsJob = scope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) {
+                    LyricsEngine.getSyncedLyrics(
+                        id = currentTrack.id,
+                        title = cleanTitle.ifBlank { currentTrack.title },
+                        artist = cleanArtist,
+                        album = null,
+                        durationSeconds = currentTrack.durationSec,
+                    )
+                }
+                if (found.isNullOrBlank()) {
+                    _lyricsState.update {
+                        it.copy(
+                            isSearchingManual = false,
+                            manualSearchError = stringsProvider().lyricsUnavailable,
+                        )
+                    }
+                } else {
+                    applyParsedLyrics(
+                        trackId = currentTrack.id,
+                        rawLyrics = found,
+                        durationMs = currentTrack.durationSec * 1000L,
+                        providerName = inferLyricsSourceLabel(found),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _lyricsState.update {
+                    it.copy(
+                        isSearchingManual = false,
+                        manualSearchError = stringsProvider().lyricsUnavailable,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyParsedLyrics(
+        trackId: String,
+        rawLyrics: String,
+        durationMs: Long,
+        providerName: String?,
+    ) {
+        val bundle = KordexLyricsParser.parseToOrbiTuneLines(rawLyrics, durationMs)
+        if (bundle.lines.isEmpty()) {
+            _lyricsState.value = LyricsState(
+                trackId = trackId,
+                isLoading = false,
+                isSearchingManual = false,
+                plainFallback = bundle.plainFallback,
+                providerName = providerName,
+            )
+        } else {
+            _lyricsState.value = LyricsState(
+                trackId = trackId,
+                isLoading = false,
+                isSearchingManual = false,
+                lines = bundle.lines,
+                hasWordTimings = bundle.hasWordTimings,
+                providerName = providerName,
+            )
+            updateActiveLyricIndices(_playerState.value.positionMs)
+            applyTranslationsIfEnabled()
+        }
+    }
+
+    private fun inferLyricsSourceLabel(raw: String): String = when {
+        raw.contains("<tt", ignoreCase = true) -> "BetterLyrics TTML"
+        raw.contains("LyricContent=\"") -> "QQ Music QRC"
+        LyricsEngine.hasWordTimings(raw) -> "OrbiTune Word-Sync"
+        else -> "Synced LRC"
     }
 
     private fun applyTranslationsIfEnabled() {
@@ -874,7 +1081,7 @@ class PlaybackManager(
         translateJob = scope.launch {
             _lyricsState.update { it.copy(isTranslating = true, translationLang = targetLang) }
             val texts = st.lines.map { line ->
-                line.text.ifBlank { line.words.joinToString(" ") { it.text } }
+                if (line.isInstrumental) "" else line.text.ifBlank { line.words.joinToString(" ") { it.text } }
             }
             val translated = LyricsTranslator.translateLines(
                 trackId = trackId,
@@ -887,10 +1094,14 @@ class PlaybackManager(
                 if (current.trackId != trackId) return@update current
                 val updatedLines = if (translated.size == current.lines.size) {
                     current.lines.mapIndexed { idx, line ->
-                        line.copy(
-                            translatedText = if (wantTranslate) translated[idx].translatedText else null,
-                            romanizedText = if (wantRomanize) translated[idx].romanizedText else null,
-                        )
+                        if (line.isInstrumental) {
+                            line
+                        } else {
+                            line.copy(
+                                translatedText = if (wantTranslate) translated[idx].translatedText else null,
+                                romanizedText = if (wantRomanize) translated[idx].romanizedText else null,
+                            )
+                        }
                     }
                 } else {
                     current.lines
@@ -910,18 +1121,10 @@ class PlaybackManager(
         if (lines.isEmpty()) return
 
         val adjustedPosMs = (positionMs + latestNpConfig.lyricsSyncOffsetMs).coerceAtLeast(0L)
-
-        var lineIdx = -1
-        for (i in lines.indices) {
-            if (lines[i].startMs <= adjustedPosMs) {
-                lineIdx = i
-            } else {
-                break
-            }
-        }
+        val lineIdx = KordexLyricsParser.findActiveLineIndex(lines, adjustedPosMs)
 
         var wordIdx = -1
-        if (lineIdx >= 0) {
+        if (lineIdx >= 0 && !lines[lineIdx].isInstrumental) {
             val words = lines[lineIdx].words
             for (j in words.indices) {
                 if (words[j].startMs <= adjustedPosMs) {
@@ -970,6 +1173,17 @@ class PlaybackManager(
                     it.copy(gradientColors = listOf(Color(primaryBg), Color(midTint), Color(deepTint)))
                 }
             }
+        }
+    }
+
+    companion object {
+        fun shouldUseNativeRepeatOne(
+            playerState: PlayerUiState,
+            sleepTimer: SleepTimerState,
+        ): Boolean {
+            if (sleepTimer.isActive && sleepTimer.finishCurrentSong) return false
+            return playerState.repeatMode == RepeatMode.ONE ||
+                (playerState.repeatMode == RepeatMode.ALL && playerState.queue.size <= 1)
         }
     }
 }

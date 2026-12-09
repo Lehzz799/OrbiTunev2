@@ -6,6 +6,7 @@ import app.orbitune.data.model.AppearancePreset
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.DynamicIslandStyle
 import app.orbitune.data.model.LandscapeLyricsSide
+import app.orbitune.data.model.LyricsRenderEngine
 import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.SeekBarStyle
@@ -396,6 +397,27 @@ class AppStringsBuilder {
     var notifRepeat: String = ""
     var notifFavorite: String = ""
 
+    var lyricsEngineTitle: String = ""
+    var lyricsEngineDesc: String = ""
+    var lyricsEngineClassic: String = ""
+    var lyricsEngineV2: String = ""
+    var lyricsEngineEnhanced: String = ""
+    var lyricsZenAutoHideTitle: String = ""
+    var lyricsZenAutoHideDesc: String = ""
+    var searchLyricsTitle: String = ""
+    var searchLyricsAction: String = ""
+    var searchLyricsHintTitle: String = ""
+    var searchLyricsHintArtist: String = ""
+    var lyricsSourceFmt: String = ""
+    var singerVocalFmt: String = ""
+    var instrumentalBreakCd: String = ""
+    var shareCardStyleTitle: String = ""
+    var shareStyleFrostedDark: String = ""
+    var shareStyleFrostedLight: String = ""
+    var shareStyleClearGlass: String = ""
+    var shareStyleDeepBlur: String = ""
+    var shareStyleCoverTint: String = ""
+
     fun build(): AppStrings = AppStrings(this)
 }
 
@@ -785,6 +807,27 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
     val notifRepeat: String = b.notifRepeat
     val notifFavorite: String = b.notifFavorite
 
+    val lyricsEngineTitle: String = b.lyricsEngineTitle
+    val lyricsEngineDesc: String = b.lyricsEngineDesc
+    val lyricsEngineClassic: String = b.lyricsEngineClassic
+    val lyricsEngineV2: String = b.lyricsEngineV2
+    val lyricsEngineEnhanced: String = b.lyricsEngineEnhanced
+    val lyricsZenAutoHideTitle: String = b.lyricsZenAutoHideTitle
+    val lyricsZenAutoHideDesc: String = b.lyricsZenAutoHideDesc
+    val searchLyricsTitle: String = b.searchLyricsTitle
+    val searchLyricsAction: String = b.searchLyricsAction
+    val searchLyricsHintTitle: String = b.searchLyricsHintTitle
+    val searchLyricsHintArtist: String = b.searchLyricsHintArtist
+    val lyricsSourceFmt: String = b.lyricsSourceFmt
+    val singerVocalFmt: String = b.singerVocalFmt
+    val instrumentalBreakCd: String = b.instrumentalBreakCd
+    val shareCardStyleTitle: String = b.shareCardStyleTitle
+    val shareStyleFrostedDark: String = b.shareStyleFrostedDark
+    val shareStyleFrostedLight: String = b.shareStyleFrostedLight
+    val shareStyleClearGlass: String = b.shareStyleClearGlass
+    val shareStyleDeepBlur: String = b.shareStyleDeepBlur
+    val shareStyleCoverTint: String = b.shareStyleCoverTint
+
     fun derive(block: AppStringsBuilder.() -> Unit): AppStrings =
         AppStringsBuilder().also { dst ->
             dst.navHome = navHome
@@ -1151,6 +1194,26 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
             dst.notifShuffle = notifShuffle
             dst.notifRepeat = notifRepeat
             dst.notifFavorite = notifFavorite
+            dst.lyricsEngineTitle = lyricsEngineTitle
+            dst.lyricsEngineDesc = lyricsEngineDesc
+            dst.lyricsEngineClassic = lyricsEngineClassic
+            dst.lyricsEngineV2 = lyricsEngineV2
+            dst.lyricsEngineEnhanced = lyricsEngineEnhanced
+            dst.lyricsZenAutoHideTitle = lyricsZenAutoHideTitle
+            dst.lyricsZenAutoHideDesc = lyricsZenAutoHideDesc
+            dst.searchLyricsTitle = searchLyricsTitle
+            dst.searchLyricsAction = searchLyricsAction
+            dst.searchLyricsHintTitle = searchLyricsHintTitle
+            dst.searchLyricsHintArtist = searchLyricsHintArtist
+            dst.lyricsSourceFmt = lyricsSourceFmt
+            dst.singerVocalFmt = singerVocalFmt
+            dst.instrumentalBreakCd = instrumentalBreakCd
+            dst.shareCardStyleTitle = shareCardStyleTitle
+            dst.shareStyleFrostedDark = shareStyleFrostedDark
+            dst.shareStyleFrostedLight = shareStyleFrostedLight
+            dst.shareStyleClearGlass = shareStyleClearGlass
+            dst.shareStyleDeepBlur = shareStyleDeepBlur
+            dst.shareStyleCoverTint = shareStyleCoverTint
         }.apply(block).build()
 
     fun themeLabel(mode: AppThemeMode): String = when (mode) {
@@ -1223,6 +1286,12 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
         AppearancePreset.AMOLED_DARK -> presetAmoledDark
         AppearancePreset.SERIF_CLASSIC -> presetSerifClassic
         AppearancePreset.RESET_DEFAULT -> presetResetDefault
+    }
+
+    fun lyricsRenderEngineLabel(engine: LyricsRenderEngine): String = when (engine) {
+        LyricsRenderEngine.CLASSIC -> lyricsEngineClassic
+        LyricsRenderEngine.V2_WORD_BY_WORD -> lyricsEngineV2
+        LyricsRenderEngine.ENHANCED_GLOW -> lyricsEngineEnhanced
     }
 }
 

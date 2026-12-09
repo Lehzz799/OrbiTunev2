@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BlurOn
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
@@ -84,6 +86,7 @@ import app.orbitune.data.model.AppThemeMode
 import app.orbitune.data.model.AudioPlaybackConfig
 import app.orbitune.data.model.AudioQuality
 import app.orbitune.data.model.EqualizerState
+import app.orbitune.data.model.LyricsRenderEngine
 import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.SleepTimerState
 import app.orbitune.data.prefs.OrbiTunePreferences
@@ -286,6 +289,7 @@ fun ViewSettingsScreen(
 }
 
 private enum class LyricsPopupKind {
+    RENDER_ENGINE,
     TEXT_SIZE,
     TARGET_LANG,
     SYNC_OFFSET,
@@ -324,9 +328,18 @@ fun LyricsSettingsScreen(
             )
         }
 
-        // Lyric Text Size & Sync Pop-Up Triggers (Category separate from Main Text Size)
+        // Lyric Engine, Text Size & Sync Pop-Up Triggers
         item {
             SettingsGroupCard {
+                CustomizerTriggerRow(
+                    icon = Icons.Filled.AutoAwesome,
+                    iconTint = Color(0xFFBF5AF2),
+                    title = s.lyricsEngineTitle,
+                    currentValue = s.lyricsRenderEngineLabel(nowPlayingConfig.lyricsRenderEngine),
+                    testTag = "lyrics_open_engine_popup",
+                    onClick = { activePopup = LyricsPopupKind.RENDER_ENGINE },
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
                 CustomizerTriggerRow(
                     icon = Icons.Filled.FormatSize,
                     iconTint = Color(0xFFFF375F),
@@ -414,11 +427,53 @@ fun LyricsSettingsScreen(
                         }
                     },
                 )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                LyricsSwitchRow(
+                    icon = Icons.Filled.VisibilityOff,
+                    iconTint = Color(0xFFFF9F0A),
+                    title = s.lyricsZenAutoHideTitle,
+                    subtitle = s.lyricsZenAutoHideDesc,
+                    checked = nowPlayingConfig.lyricsZenAutoHide,
+                    testTag = "lyrics_zen_autohide_switch",
+                    onCheckedChange = { enabled ->
+                        scope.launch {
+                            prefs.updateNowPlayingConfig(nowPlayingConfig.copy(lyricsZenAutoHide = enabled))
+                        }
+                    },
+                )
             }
         }
     }
 
     when (activePopup) {
+        LyricsPopupKind.RENDER_ENGINE -> {
+            CustomizerSelectionDialog(
+                title = s.lyricsEngineTitle,
+                onDismiss = { activePopup = null },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = s.lyricsEngineDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    LyricsRenderEngine.entries.forEach { engine ->
+                        DialogChoiceCard(
+                            title = s.lyricsRenderEngineLabel(engine),
+                            subtitle = engine.name,
+                            selected = nowPlayingConfig.lyricsRenderEngine == engine,
+                            testTag = "lyrics_engine_option_${engine.name.lowercase()}",
+                            onClick = {
+                                scope.launch {
+                                    prefs.updateNowPlayingConfig(nowPlayingConfig.copy(lyricsRenderEngine = engine))
+                                }
+                                activePopup = null
+                            },
+                        )
+                    }
+                }
+            }
+        }
         LyricsPopupKind.TEXT_SIZE -> {
             CustomizerSelectionDialog(
                 title = s.lyricTextSizeTitle,

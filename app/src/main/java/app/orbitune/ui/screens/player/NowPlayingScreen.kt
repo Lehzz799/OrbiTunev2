@@ -1048,6 +1048,10 @@ private fun LandscapeNowPlayingBody(
                 bottomInsetPadding = 28.dp,
                 isLightBackdrop = false,
                 lyricTextScale = nowPlayingConfig.lyricTextScale,
+                renderEngine = nowPlayingConfig.lyricsRenderEngine,
+                playbackPositionMs = playerState.positionMs,
+                lyricsSyncOffsetMs = nowPlayingConfig.lyricsSyncOffsetMs,
+                isPlaying = playerState.isPlaying,
                 modifier = Modifier.fillMaxSize(),
             )
         }

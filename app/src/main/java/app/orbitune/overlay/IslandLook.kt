@@ -129,17 +129,18 @@ enum class IslandPreset {
             IPHONE -> reset
             GLASS -> reset.copy(
                 style = IslandStyle.GLASS,
-                glowIntensity = 35f,
+                glowIntensity = 42f,
                 glowTint = GlowColor.WHITE,
                 eqTint = EqColor.WHITE,
                 opacity = 96f,
             )
             COLORFUL -> reset.copy(
                 style = IslandStyle.COVER,
-                glowIntensity = 100f,
+                glowIntensity = 95f,
                 glowTint = GlowColor.COVER,
                 eqTint = EqColor.WHITE,
                 equalizer = EqStyle.WAVE,
+                shine = 80f,
             )
             MINIMAL -> reset.copy(glow = false)
             LIQUID -> reset.copy(
@@ -149,19 +150,19 @@ enum class IslandPreset {
                 glowTint = GlowColor.COVER,
                 eqTint = EqColor.WHITE,
                 coverBlur = 70f,
-                shine = 85f,
+                shine = 88f,
             )
             NEON -> reset.copy(
                 style = IslandStyle.CUSTOM,
-                customTop = 0xFF0A0F1C.toInt(),
-                customBottom = 0xFF05070D.toInt(),
-                accentColor = 0xFF22E6FF.toInt(),
-                borderWidth = 1f,
-                borderColor = 0xFF22E6FF.toInt(),
-                glowIntensity = 80f,
-                glowTint = GlowColor.WHITE,
+                customTop = 0xFF10132A.toInt(),
+                customBottom = 0xFF060814.toInt(),
+                accentColor = 0xFF56D4FF.toInt(),
+                borderWidth = 1.1f,
+                borderColor = 0xFF7B61FF.toInt(),
+                glowIntensity = 85f,
+                glowTint = GlowColor.ACCENT,
                 equalizer = EqStyle.WAVE,
-                shine = 40f,
+                shine = 55f,
             )
         }
     }

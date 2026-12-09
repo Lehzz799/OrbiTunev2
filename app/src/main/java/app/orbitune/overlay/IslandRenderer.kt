@@ -59,6 +59,7 @@ class IslandFrame {
     var sheen = -1f
     var lite = false
     var holeX = Float.NaN
+    var isFavorite = false
 }
 
 /**
@@ -114,6 +115,7 @@ class IslandRenderer(private val density: Float) {
     val hitPlay = RectF()
     val hitNext = RectF()
     val hitLyrics = RectF()
+    val hitFavorite = RectF()
     val hitProgress = RectF()
     val hitInfo = RectF()
 
@@ -516,7 +518,27 @@ class IslandRenderer(private val density: Float) {
         }
 
         val pillTextAlpha = 1f - (m / 0.33f).coerceIn(0f, 1f)
-        if (pillTextAlpha > 0f) drawPillText(canvas, geo, f, pillCoverRect, pillEq, hasCoverInPill, hasEqInPill, pillTextAlpha)
+        if (pillTextAlpha > 0f) {
+            drawPillText(canvas, geo, f, pillCoverRect, pillEq, hasCoverInPill, hasEqInPill, pillTextAlpha)
+            if (cfg.showProgress && f.durationMs > 0L) {
+                val pFrac = (f.positionMs.toFloat() / f.durationMs.toFloat()).coerceIn(0f, 1f)
+                val barLeft = p.left + geo.sdp(14f)
+                val barRight = p.right - geo.sdp(14f)
+                if (barRight > barLeft + geo.sdp(12f)) {
+                    val barH = dp(1.7f)
+                    val barBottom = p.bottom - dp(2.0f)
+                    fill.shader = null
+                    fill.color = withAlpha(f.colors.text, pillTextAlpha * 0.14f)
+                    tmp.set(barLeft, barBottom - barH, barRight, barBottom)
+                    canvas.drawRoundRect(tmp, barH / 2f, barH / 2f, fill)
+                    fill.color = withAlpha(f.colors.accent, pillTextAlpha * 0.90f)
+                    tmp.set(barLeft, barBottom - barH, barLeft + (barRight - barLeft) * pFrac, barBottom)
+                    if (tmp.width() > 0.5f) {
+                        canvas.drawRoundRect(tmp, barH / 2f, barH / 2f, fill)
+                    }
+                }
+            }
+        }
 
         val ca = ((m - 0.42f) / 0.38f).coerceIn(0f, 1f)
         if (ca > 0f) {
@@ -541,6 +563,7 @@ class IslandRenderer(private val density: Float) {
         hitPlay.setEmpty()
         hitNext.setEmpty()
         hitLyrics.setEmpty()
+        hitFavorite.setEmpty()
         hitProgress.setEmpty()
         hitInfo.setEmpty()
     }
@@ -575,6 +598,13 @@ class IslandRenderer(private val density: Float) {
         canvas.drawRoundRect(r, corner, corner, bitmapPaint)
         bitmapPaint.shader = null
         bitmapPaint.alpha = 255
+        if (alpha > 0.2f) {
+            stroke.shader = null
+            stroke.maskFilter = null
+            stroke.strokeWidth = dp(0.9f)
+            stroke.color = white(0.22f * alpha)
+            canvas.drawRoundRect(r, corner, corner, stroke)
+        }
         canvas.restore()
     }
 
@@ -962,6 +992,7 @@ class IslandRenderer(private val density: Float) {
                 hitPlay.setEmpty()
                 hitNext.setEmpty()
                 hitLyrics.setEmpty()
+                hitFavorite.setEmpty()
             }
         }
         if (page > 0f) {
@@ -997,6 +1028,7 @@ class IslandRenderer(private val density: Float) {
         }
         hitProgress.setEmpty()
         hitLyrics.setEmpty()
+        hitFavorite.setEmpty()
         if (cfg.showButtons) {
             drawButtons(canvas, geo, f, cover.centerY(), a, compact = true, c = c, rowCx = c.right - geo.cardPadX - buttonsW / 2)
         } else {
@@ -1044,27 +1076,37 @@ class IslandRenderer(private val density: Float) {
         }
         hitProgress.set(bl - geo.sdp(6f), top - geo.sdp(6f), br + geo.sdp(6f), top + h + geo.sdp(6f))
         val touched = f.scrub != null
-        val th = if (touched) geo.sdp(7f) else geo.sdp(4f)
+        val th = if (touched) geo.sdp(7f) else geo.sdp(4.2f)
         fill.shader = null
-        fill.color = withAlpha(col.text, aa * 0.2f)
+        fill.color = withAlpha(col.text, aa * 0.18f)
         tmp.set(bl, cy - th / 2, br, cy + th / 2)
         canvas.drawRoundRect(tmp, th / 2, th / 2, fill)
-        val accentFill = geo.config.accentColor != 0 || geo.config.style == IslandStyle.COVER
-        fill.color = if (accentFill) withAlpha(col.accent, aa) else withAlpha(col.text, aa * 0.92f)
-        tmp.set(bl, cy - th / 2, bl + (br - bl) * p, cy + th / 2)
-        if (tmp.width() > 0.5f) canvas.drawRoundRect(tmp, th / 2, th / 2, fill)
-        if (touched) {
+        val barEnd = bl + (br - bl) * p
+        tmp.set(bl, cy - th / 2, barEnd, cy + th / 2)
+        if (tmp.width() > 0.5f) {
+            val baseColor = withAlpha(col.accent, aa)
+            val tipColor = withAlpha(blendRgb(col.accent, col.text, 0.36f), aa)
+            fill.shader = LinearGradient(bl, cy, barEnd.coerceAtLeast(bl + 1f), cy, baseColor, tipColor, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(tmp, th / 2, th / 2, fill)
+            fill.shader = null
+        }
+        if (known) {
+            val haloR = geo.sdp(if (touched) 9f else 5.2f)
+            val dotR = geo.sdp(if (touched) 6f else 3.1f)
+            fill.color = withAlpha(col.accent, aa * 0.32f)
+            canvas.drawCircle(barEnd, cy, haloR, fill)
             fill.color = withAlpha(col.text, aa)
-            canvas.drawCircle(bl + (br - bl) * p, cy, geo.sdp(6.5f), fill)
+            canvas.drawCircle(barEnd, cy, dotR, fill)
         }
     }
 
     private fun drawButtons(canvas: Canvas, geo: IslandGeometry, f: IslandFrame, cy: Float, a: Float, compact: Boolean, c: RectF, rowCx: Float = 0f) {
         val col = f.colors
         val cell = geo.sdp(if (compact) 36f else 44f)
-        val icon = geo.sdp(if (compact) 21f else 25f)
-        val playIcon = geo.sdp(if (compact) 26f else 31f)
+        val icon = geo.sdp(if (compact) 21f else 24f)
+        val playIcon = geo.sdp(if (compact) 26f else 28f)
         val lyrics = !compact && f.lyricsAvailable
+        val fx = c.left + geo.cardPadX + geo.sdp(14f)
         val lx = c.right - geo.cardPadX - geo.sdp(14f)
         val gap: Float
         val cx: Float
@@ -1072,9 +1114,9 @@ class IslandRenderer(private val density: Float) {
             gap = geo.sdp(2f)
             cx = rowCx
         } else {
-            val leftLimit = c.left + geo.cardPadX
-            val rightLimit = if (lyrics) lx - geo.sdp(20f) - geo.sdp(4f) else c.right - geo.cardPadX
-            gap = min(geo.sdp(30f), max(geo.sdp(4f), (rightLimit - leftLimit - cell * 3f) / 2f))
+            val leftLimit = fx + geo.sdp(20f) + geo.sdp(4f)
+            val rightLimit = if (lyrics) lx - geo.sdp(20f) - geo.sdp(4f) else c.right - geo.cardPadX - geo.sdp(24f)
+            gap = min(geo.sdp(24f), max(geo.sdp(4f), (rightLimit - leftLimit - cell * 3f) / 2f))
             val half = cell * 1.5f + gap
             cx = c.centerX().coerceAtMost(rightLimit - half).coerceAtLeast(leftLimit + half)
         }
@@ -1087,12 +1129,34 @@ class IslandRenderer(private val density: Float) {
         hitNext.set(nextC - hit, cy - hit, nextC + hit, cy + hit)
         val outline = geo.config.buttons == ButtonStyle.OUTLINE
         val full = withAlpha(col.text, a)
+
+        if (!compact) {
+            hitFavorite.set(fx - geo.sdp(20f), cy - hit, fx + geo.sdp(20f), cy + hit)
+            val favColor = if (f.isFavorite) withAlpha(0xFFFF4D6D.toInt(), a) else withAlpha(col.text, a * 0.62f)
+            drawIcon(canvas, Glyph.HEART, fx, cy, geo.sdp(21f) * scaleFor(f, 4), favColor, outline = !f.isFavorite)
+
+            val ps = scaleFor(f, 1)
+            val pw = geo.sdp(50f) * ps
+            val ph = geo.sdp(36f) * ps
+            tmp.set(cx - pw / 2f, cy - ph / 2f, cx + pw / 2f, cy + ph / 2f)
+            fill.shader = null
+            fill.color = withAlpha(col.accent, a * 0.22f)
+            canvas.drawRoundRect(tmp, ph / 2f, ph / 2f, fill)
+            stroke.shader = null
+            stroke.maskFilter = null
+            stroke.strokeWidth = dp(1f)
+            stroke.color = withAlpha(col.text, a * 0.16f)
+            canvas.drawRoundRect(tmp, ph / 2f, ph / 2f, stroke)
+        } else {
+            hitFavorite.setEmpty()
+        }
+
         drawIcon(canvas, Glyph.PREV, prevC, cy, icon * scaleFor(f, 0), full, outline)
         drawIcon(canvas, if (f.playing) Glyph.PAUSE else Glyph.PLAY, cx, cy, playIcon * scaleFor(f, 1), full, outline)
         drawIcon(canvas, Glyph.NEXT, nextC, cy, icon * scaleFor(f, 2), if (f.hasNext) full else withAlpha(col.text, a * 0.35f), outline)
         if (lyrics) {
             hitLyrics.set(lx - geo.sdp(20f), cy - hit, lx + geo.sdp(20f), cy + hit)
-            drawIcon(canvas, Glyph.LYRICS, lx, cy, geo.sdp(24f) * scaleFor(f, 3), withAlpha(col.text, a * (if (f.lyricPage > 0.5f) 1f else 0.62f)), outline = true)
+            drawIcon(canvas, Glyph.LYRICS, lx, cy, geo.sdp(22f) * scaleFor(f, 3), withAlpha(col.text, a * (if (f.lyricPage > 0.5f) 1f else 0.62f)), outline = true)
         } else {
             hitLyrics.setEmpty()
         }
@@ -1139,7 +1203,7 @@ class IslandRenderer(private val density: Float) {
         canvas.restore()
     }
 
-    private enum class Glyph { PLAY, PAUSE, PREV, NEXT, LYRICS }
+    private enum class Glyph { PLAY, PAUSE, PREV, NEXT, LYRICS, HEART }
 
     private fun drawIcon(canvas: Canvas, g: Glyph, cx: Float, cy: Float, size: Float, color: Int, outline: Boolean) {
         val u = size / 24f
@@ -1167,6 +1231,14 @@ class IslandRenderer(private val density: Float) {
             Glyph.NEXT -> {
                 tri(-6.2f, -6.2f, 2.8f, 0f, -6.2f, 6.2f)
                 bar(4.4f, -6f, 6.6f, 6f, 1.1f)
+            }
+            Glyph.HEART -> {
+                p.moveTo(cx, cy + 8.0f * u)
+                p.cubicTo(cx - 10.8f * u, cy + 1.4f * u, cx - 9.8f * u, cy - 8.2f * u, cx - 4.4f * u, cy - 8.2f * u)
+                p.cubicTo(cx - 1.6f * u, cy - 8.2f * u, cx, cy - 5.2f * u, cx, cy - 5.2f * u)
+                p.cubicTo(cx, cy - 5.2f * u, cx + 1.6f * u, cy - 8.2f * u, cx + 4.4f * u, cy - 8.2f * u)
+                p.cubicTo(cx + 9.8f * u, cy - 8.2f * u, cx + 10.8f * u, cy + 1.4f * u, cx, cy + 8.0f * u)
+                p.close()
             }
             Glyph.LYRICS -> {
                 val l = -8.6f
@@ -1237,5 +1309,13 @@ class IslandRenderer(private val density: Float) {
         fun withAlpha(c: Int, a: Float): Int =
             Color.argb((Color.alpha(c) * a.coerceIn(0f, 1f)).toInt(), Color.red(c), Color.green(c), Color.blue(c))
         private fun white(a: Float): Int = Color.argb((255 * a.coerceIn(0f, 1f)).toInt(), 255, 255, 255)
+        private fun blendRgb(a: Int, b: Int, t: Float): Int {
+            val inv = 1f - t
+            return Color.rgb(
+                (Color.red(a) * inv + Color.red(b) * t).toInt().coerceIn(0, 255),
+                (Color.green(a) * inv + Color.green(b) * t).toInt().coerceIn(0, 255),
+                (Color.blue(a) * inv + Color.blue(b) * t).toInt().coerceIn(0, 255),
+            )
+        }
     }
 }

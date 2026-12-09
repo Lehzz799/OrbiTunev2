@@ -9,18 +9,30 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode as ComposeRepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -57,9 +69,12 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -78,24 +93,33 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -105,10 +129,16 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import app.orbitune.data.model.LyricLineUi
+import app.orbitune.data.model.LyricsRenderEngine
 import app.orbitune.data.model.LyricsState
 import app.orbitune.data.model.RepeatMode
 import app.orbitune.i18n.LocalAppStrings
+import app.orbitune.i18n.formatLocalized
+import app.orbitune.lyrics.KordexLyricsParser
 import app.orbitune.playback.PlayerUiState
+import app.orbitune.ui.theme.SilverBlueGlow
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 fun isLightBackdropColor(color: Color): Boolean =
@@ -120,8 +150,255 @@ fun formatRemainingMillis(positionMs: Long, durationMs: Long): String {
 }
 
 /**
+ * Pure vector OrbiTune dual-crescent + center-orb logo mark used for instrumental break
+ * fills and subtle badges. Fills smoothly bottom-to-top according to [fillFraction].
+ */
+@Composable
+fun OrbiTuneInstrumentalLogoMark(
+    fillFraction: Float,
+    tint: Color,
+    isAnimating: Boolean,
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "orbitune_break_logo")
+    val slowSpin by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7200, easing = LinearEasing),
+            repeatMode = ComposeRepeatMode.Restart,
+        ),
+        label = "break_spin",
+    )
+    val orbPulse by transition.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
+            repeatMode = ComposeRepeatMode.Reverse,
+        ),
+        label = "break_orb_pulse",
+    )
+
+    val effectiveSpin = if (isAnimating) slowSpin else 0f
+    val effectivePulse = if (isAnimating) orbPulse else 1f
+    val smoothFill by animateFloatAsState(
+        targetValue = fillFraction.coerceIn(0.08f, 1f),
+        animationSpec = tween(durationMillis = 160, easing = LinearEasing),
+        label = "break_fill",
+    )
+
+    Canvas(modifier = modifier.size(size)) {
+        val s = this.size.minDimension
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val rOrb = s * 0.15f
+        val rInner = s * 0.25f
+        val rOuter = s * 0.46f
+
+        val wingPath = Path().apply {
+            moveTo(cx, cy - rOuter)
+            arcTo(
+                rect = Rect(cx - rOuter, cy - rOuter, cx + rOuter, cy + rOuter),
+                startAngleDegrees = 270f,
+                sweepAngleDegrees = -145f,
+                forceMoveTo = false,
+            )
+            lineTo(cx, cy + rInner)
+            arcTo(
+                rect = Rect(cx - rInner, cy - rInner, cx + rInner, cy + rInner),
+                startAngleDegrees = 90f,
+                sweepAngleDegrees = 180f,
+                forceMoveTo = false,
+            )
+            close()
+        }
+
+        fun drawOrbiLogo(alpha: Float) {
+            val fillBrush = Brush.linearGradient(
+                colors = listOf(tint.copy(alpha = alpha), SilverBlueGlow.copy(alpha = alpha * 0.85f)),
+                start = Offset(0f, 0f),
+                end = Offset(this.size.width, this.size.height),
+            )
+            rotate(degrees = effectiveSpin, pivot = Offset(cx, cy)) {
+                drawPath(path = wingPath, brush = fillBrush)
+                rotate(degrees = 180f, pivot = Offset(cx, cy)) {
+                    drawPath(path = wingPath, brush = fillBrush)
+                }
+            }
+            scale(scale = effectivePulse, pivot = Offset(cx, cy)) {
+                drawCircle(
+                    color = tint.copy(alpha = alpha),
+                    radius = rOrb,
+                    center = Offset(cx, cy),
+                )
+            }
+        }
+
+        // Subtle base silhouette
+        drawOrbiLogo(alpha = 0.24f)
+
+        // Progressive bottom-to-top active fill
+        val clipTop = this.size.height * (1f - smoothFill)
+        clipRect(left = 0f, top = clipTop, right = this.size.width, bottom = this.size.height) {
+            drawOrbiLogo(alpha = 0.96f)
+        }
+    }
+}
+
+/**
+ * Animated OrbiTune instrumental interlude card shown inside the lyrics list ONLY while
+ * vocals are paused in a silent break. Vanishes smoothly as soon as vocal lyrics start!
+ */
+@Composable
+private fun OrbiTuneInstrumentalBreakRow(
+    line: LyricLineUi,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    currentPosMs: Long,
+    primaryInk: Color,
+    alignment: Alignment.Horizontal,
+    onClick: () -> Unit,
+) {
+    val s = LocalAppStrings.current
+    val duration = (line.endMs - line.startMs).coerceAtLeast(1_000L).toFloat()
+    val progress = ((currentPosMs - line.startMs).toFloat() / duration).coerceIn(0f, 1f)
+
+    AnimatedVisibility(
+        visible = isActive,
+        enter = fadeIn(tween(320, easing = FastOutSlowInEasing)) +
+            expandVertically(tween(340, easing = FastOutSlowInEasing)),
+        exit = fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+            shrinkVertically(tween(280, easing = FastOutSlowInEasing)),
+        label = "orbitune_instrumental_break",
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = s.instrumentalBreakCd }
+                .testTag("lyrics_instrumental_orbitune_logo"),
+            contentAlignment = when (alignment) {
+                Alignment.End -> Alignment.CenterEnd
+                Alignment.CenterHorizontally -> Alignment.Center
+                else -> Alignment.CenterStart
+            },
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(primaryInk.copy(alpha = 0.09f))
+                    .border(1.dp, primaryInk.copy(alpha = 0.16f), RoundedCornerShape(50))
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OrbiTuneInstrumentalLogoMark(
+                    fillFraction = progress,
+                    tint = primaryInk,
+                    isAnimating = isPlaying,
+                    size = 26.dp,
+                )
+                Text(
+                    text = s.instrumentalBreakCd,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = primaryInk.copy(alpha = 0.78f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Animated Kordex-style duet vocalist indicator pill showing active singer (Vokal 1 / Vokal 2).
+ */
+@Composable
+private fun LyricsSingerCuePill(
+    label: String,
+    alignment: Int,
+    primaryInk: Color,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val bias by animateFloatAsState(
+        targetValue = when (alignment) {
+            1 -> 1f
+            2 -> 0f
+            else -> -1f
+        },
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+        label = "singer_cue_bias",
+    )
+    val horizontalBiasAlignment = remember(bias) {
+        androidx.compose.ui.BiasAlignment(horizontalBias = bias, verticalBias = 0f)
+    }
+
+    val transition = rememberInfiniteTransition(label = "singer_cue_bars")
+    val b1 by transition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(420), ComposeRepeatMode.Reverse),
+        label = "sb1",
+    )
+    val b2 by transition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(560), ComposeRepeatMode.Reverse),
+        label = "sb2",
+    )
+    val b3 by transition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(380), ComposeRepeatMode.Reverse),
+        label = "sb3",
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 4.dp),
+        contentAlignment = horizontalBiasAlignment,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(primaryInk.copy(alpha = 0.12f))
+                .border(1.dp, primaryInk.copy(alpha = 0.20f), CircleShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Canvas(modifier = Modifier.size(11.dp)) {
+                val barW = 2.4.dp.toPx()
+                val gap = (size.width - barW * 3) / 2f
+                val fracs = if (isPlaying) listOf(b1, b2, b3) else listOf(0.45f, 0.75f, 0.55f)
+                fracs.forEachIndexed { i, f ->
+                    val h = size.height * f
+                    drawRoundRect(
+                        color = primaryInk.copy(alpha = 0.9f),
+                        topLeft = Offset(i * (barW + gap), (size.height - h) / 2f),
+                        size = Size(barW, h),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                    )
+                }
+            }
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = primaryInk.copy(alpha = 0.92f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
  * Minimalist 1-line synced lyric preview used in Now Playing portrait.
- * Card-free: blends cleanly onto the cover-matched backdrop with adaptive light/dark contrast.
+ * Shows OrbiTune vector mark smoothly during instrumental gaps and disappears when vocals return.
  */
 @Composable
 fun SingleLineSyncedLyricText(
@@ -134,7 +411,7 @@ fun SingleLineSyncedLyricText(
 ) {
     val s = LocalAppStrings.current
     val activeLine = lyricsState.lines.getOrNull(lyricsState.activeLineIndex)
-    val lineKey = activeLine?.let { "${lyricsState.activeLineIndex}_${it.startMs}" }
+    val lineKey = activeLine?.let { "${lyricsState.activeLineIndex}_${it.startMs}_${it.isInstrumental}" }
         ?: if (lyricsState.isLoading) "loading" else "empty"
 
     val inkPrimary = if (isLightBackdrop) Color(0xFF14161B) else Color.White
@@ -167,6 +444,29 @@ fun SingleLineSyncedLyricText(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+
+            activeLine != null && activeLine.isInstrumental -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OrbiTuneInstrumentalLogoMark(
+                        fillFraction = 0.85f,
+                        tint = inkPrimary,
+                        isAnimating = true,
+                        size = 18.dp,
+                    )
+                    Text(
+                        text = s.instrumentalBreakCd,
+                        fontFamily = fontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = (13.5f * lyricTextScale).sp,
+                        color = inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             activeLine != null && activeLine.words.isNotEmpty() -> {
@@ -208,9 +508,10 @@ fun SingleLineSyncedLyricText(
                 )
             }
 
-            lyricsState.lines.isNotEmpty() -> {
+            lyricsState.lines.any { !it.isInstrumental && it.text.isNotBlank() } -> {
+                val firstVocal = lyricsState.lines.first { !it.isInstrumental && it.text.isNotBlank() }
                 Text(
-                    text = lyricsState.lines.first().text,
+                    text = firstVocal.text,
                     fontFamily = fontFamily,
                     fontWeight = fontWeight,
                     fontSize = fontSizeSp,
@@ -236,11 +537,11 @@ fun SingleLineSyncedLyricText(
 }
 
 /**
- * Smooth minimalist synced lyrics panel (Ref Image 2 + Landscape mode):
- * - Smooth spring GPU scale + smooth color transition on active line
- * - Active word + already-passed words in active line stay lit/glowing; inactive dimmed
- * - Supports inline translated subtitle & optional romanization beneath each lyric line
- * - Top & bottom translucent atmospheric fade/blur
+ * Multi-engine synced lyrics panel powered by Kordex rendering styles:
+ * - CLASSIC: Apple Music smooth line/word fade + spring scale
+ * - V2_WORD_BY_WORD: Expressive per-word sweep gradient fill + distance fade/blur + duet alignment
+ * - ENHANCED_GLOW: Spotlight glow card halo behind active lyric + sweeping word aura
+ * - OrbiTune instrumental break logo mark that automatically hides once vocals resume
  */
 @Composable
 fun SyncedLyricsPanel(
@@ -255,18 +556,44 @@ fun SyncedLyricsPanel(
     bottomInsetPadding: Dp = 36.dp,
     isLightBackdrop: Boolean = false,
     lyricTextScale: Float = 1.0f,
+    renderEngine: LyricsRenderEngine = LyricsRenderEngine.V2_WORD_BY_WORD,
+    playbackPositionMs: Long = 0L,
+    lyricsSyncOffsetMs: Long = 0L,
+    isPlaying: Boolean = true,
+    onOpenManualSearch: (() -> Unit)? = null,
+    onSurfaceTap: (() -> Unit)? = null,
 ) {
     val s = LocalAppStrings.current
     val listState = rememberLazyListState()
+    var userPausedAutoScroll by remember { mutableStateOf(false) }
 
-    LaunchedEffect(lyricsState.activeLineIndex, lyricsState.lines.size) {
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            userPausedAutoScroll = true
+        } else if (userPausedAutoScroll) {
+            delay(3200L)
+            userPausedAutoScroll = false
+        }
+    }
+
+    LaunchedEffect(lyricsState.activeLineIndex, lyricsState.lines.size, userPausedAutoScroll) {
+        if (userPausedAutoScroll) return@LaunchedEffect
         val idx = lyricsState.activeLineIndex
         if (idx >= 0 && idx < lyricsState.lines.size) {
             listState.animateScrollToItem(
                 index = (idx - 1).coerceAtLeast(0),
-                scrollOffset = if (idx > 0) 28 else 0,
+                scrollOffset = if (idx > 0) 24 else 0,
             )
         }
+    }
+
+    val adjustedPosMs = (playbackPositionMs + lyricsSyncOffsetMs).coerceAtLeast(0L)
+    val showsDuet = remember(lyricsState.lines) {
+        lyricsState.lines
+            .filterNot { it.isInstrumental }
+            .map { it.alignment }
+            .distinct()
+            .size > 1
     }
 
     val fadeEdgeModifier = if (bottomBlurEnabled) {
@@ -293,9 +620,36 @@ fun SyncedLyricsPanel(
     val primaryInk = if (isLightBackdrop) Color(0xFF14161B) else Color.White
     val inactiveInk = if (isLightBackdrop) Color(0xFF14161B).copy(alpha = 0.40f) else Color.White.copy(alpha = 0.42f)
 
-    Box(modifier = modifier) {
+    val activeLine = lyricsState.lines.getOrNull(lyricsState.activeLineIndex)
+    val activeSingerRaw = activeLine
+        ?.takeIf { !it.isInstrumental && showsDuet && it.singers.isNotEmpty() }
+        ?.singers
+        ?.firstOrNull()
+    val singerDisplayLabel = remember(activeSingerRaw, s) {
+        activeSingerRaw?.let { raw ->
+            val clean = when (raw.lowercase()) {
+                "v1" -> "1"
+                "v2" -> "2"
+                "v1000" -> "1 & 2"
+                else -> raw
+            }
+            formatLocalized(s.singerVocalFmt, clean)
+        }
+    }
+
+    Box(
+        modifier = modifier.then(
+            if (onSurfaceTap != null) {
+                Modifier.pointerInput(Unit) {
+                    detectTapGestures(onTap = { onSurfaceTap() })
+                }
+            } else {
+                Modifier
+            },
+        ),
+    ) {
         when {
-            lyricsState.isLoading -> {
+            lyricsState.isLoading || lyricsState.isSearchingManual -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     OrbiTuneLogoLoader(
                         size = if (compactMode) 48.dp else 64.dp,
@@ -306,33 +660,81 @@ fun SyncedLyricsPanel(
             }
 
             lyricsState.lines.isNotEmpty() -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(fadeEdgeModifier),
-                    contentPadding = PaddingValues(
-                        start = if (compactMode) 14.dp else 26.dp,
-                        end = if (compactMode) 14.dp else 26.dp,
-                        top = if (compactMode) 16.dp else 30.dp,
-                        bottom = bottomInsetPadding + 32.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(if (compactMode) 14.dp else 22.dp),
-                ) {
-                    itemsIndexed(lyricsState.lines, key = { idx, line -> "ly_${idx}_${line.startMs}" }) { idx, line ->
-                        val isActive = idx == lyricsState.activeLineIndex
-                        SyncedLyricLineItem(
-                            line = line,
-                            isActive = isActive,
-                            activeWordIndex = if (isActive) lyricsState.activeWordIndex else -1,
-                            fontFamily = fontFamily,
-                            fontWeight = fontWeight,
-                            baseFontSizeSp = baseFontSize,
-                            primaryInk = primaryInk,
-                            inactiveInk = inactiveInk,
-                            isLightBackdrop = isLightBackdrop,
-                            onClick = { onSeekTo(line.startMs) },
-                        )
+                Column(modifier = Modifier.fillMaxSize()) {
+                    AnimatedVisibility(
+                        visible = !compactMode && singerDisplayLabel != null,
+                        enter = fadeIn(tween(240)) + scaleIn(tween(240), initialScale = 0.88f),
+                        exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.92f),
+                    ) {
+                        singerDisplayLabel?.let { label ->
+                            LyricsSingerCuePill(
+                                label = label,
+                                alignment = activeLine?.alignment ?: 0,
+                                primaryInk = primaryInk,
+                                isPlaying = isPlaying,
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .then(fadeEdgeModifier),
+                        contentPadding = PaddingValues(
+                            start = if (compactMode) 14.dp else 26.dp,
+                            end = if (compactMode) 14.dp else 26.dp,
+                            top = if (compactMode) 16.dp else 24.dp,
+                            bottom = bottomInsetPadding + 32.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(if (compactMode) 14.dp else 22.dp),
+                    ) {
+                        itemsIndexed(lyricsState.lines, key = { idx, line -> "ly_${idx}_${line.startMs}_${line.isInstrumental}" }) { idx, line ->
+                            val isActive = idx == lyricsState.activeLineIndex
+                            val lineAlign = when {
+                                !showsDuet -> Alignment.Start
+                                line.alignment == 1 -> Alignment.End
+                                line.alignment == 2 -> Alignment.CenterHorizontally
+                                else -> Alignment.Start
+                            }
+                            if (line.isInstrumental) {
+                                OrbiTuneInstrumentalBreakRow(
+                                    line = line,
+                                    isActive = isActive,
+                                    isPlaying = isPlaying,
+                                    currentPosMs = adjustedPosMs,
+                                    primaryInk = primaryInk,
+                                    alignment = lineAlign,
+                                    onClick = { onSeekTo(line.startMs) },
+                                )
+                            } else {
+                                val dist = if (lyricsState.activeLineIndex >= 0) {
+                                    abs(idx - lyricsState.activeLineIndex)
+                                } else {
+                                    1
+                                }
+                                SyncedLyricLineItem(
+                                    line = line,
+                                    isActive = isActive,
+                                    distanceFromActive = dist,
+                                    activeWordIndex = if (isActive) lyricsState.activeWordIndex else -1,
+                                    adjustedPosMs = adjustedPosMs,
+                                    renderEngine = renderEngine,
+                                    fontFamily = fontFamily,
+                                    fontWeight = fontWeight,
+                                    baseFontSizeSp = baseFontSize,
+                                    primaryInk = primaryInk,
+                                    inactiveInk = inactiveInk,
+                                    isLightBackdrop = isLightBackdrop,
+                                    horizontalAlignment = lineAlign,
+                                    onClick = {
+                                        userPausedAutoScroll = false
+                                        onSeekTo(line.startMs)
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -363,13 +765,35 @@ fun SyncedLyricsPanel(
 
             else -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = s.lyricsUnavailable,
-                        fontFamily = fontFamily,
-                        fontWeight = fontWeight,
-                        fontSize = 16.sp,
-                        color = inactiveInk,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    ) {
+                        Text(
+                            text = lyricsState.manualSearchError ?: s.lyricsUnavailable,
+                            fontFamily = fontFamily,
+                            fontWeight = fontWeight,
+                            fontSize = 16.sp,
+                            color = inactiveInk,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (onOpenManualSearch != null) {
+                            FilledTonalButton(
+                                onClick = onOpenManualSearch,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = primaryInk.copy(alpha = 0.14f),
+                                    contentColor = primaryInk,
+                                ),
+                                modifier = Modifier.testTag("lyrics_empty_search_button"),
+                            ) {
+                                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(s.searchLyricsAction)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -388,61 +812,145 @@ fun SyncedLyricsPanel(
 private fun SyncedLyricLineItem(
     line: LyricLineUi,
     isActive: Boolean,
+    distanceFromActive: Int,
     activeWordIndex: Int,
+    adjustedPosMs: Long,
+    renderEngine: LyricsRenderEngine,
     fontFamily: FontFamily,
     fontWeight: FontWeight,
     baseFontSizeSp: Float,
     primaryInk: Color,
     inactiveInk: Color,
     isLightBackdrop: Boolean,
+    horizontalAlignment: Alignment.Horizontal,
     onClick: () -> Unit,
 ) {
+    val targetScale = when (renderEngine) {
+        LyricsRenderEngine.CLASSIC -> if (isActive) 1.045f else 0.985f
+        LyricsRenderEngine.V2_WORD_BY_WORD -> if (isActive) 1.055f else 0.975f
+        LyricsRenderEngine.ENHANCED_GLOW -> if (isActive) 1.075f else 0.965f
+    }
     val activeScale by animateFloatAsState(
-        targetValue = if (isActive) 1.05f else 0.985f,
+        targetValue = targetScale,
         animationSpec = spring(
-            dampingRatio = 0.84f,
+            dampingRatio = if (renderEngine == LyricsRenderEngine.ENHANCED_GLOW) 0.78f else 0.85f,
             stiffness = Spring.StiffnessLow,
         ),
         label = "lyric_gpu_scale",
     )
+
+    val depthAlphaTarget = when {
+        isActive -> 1f
+        renderEngine == LyricsRenderEngine.CLASSIC -> 1f
+        distanceFromActive <= 1 -> 0.85f
+        distanceFromActive == 2 -> 0.68f
+        else -> 0.50f
+    }
+    val depthAlpha by animateFloatAsState(
+        targetValue = depthAlphaTarget,
+        animationSpec = tween(durationMillis = 280),
+        label = "lyric_depth_alpha",
+    )
+
     val animatedNonWordColor by animateColorAsState(
         targetValue = if (isActive) primaryInk else inactiveInk,
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "lyric_line_color",
     )
-    val glowShadow = remember(isLightBackdrop) {
+
+    val glowRadius = when (renderEngine) {
+        LyricsRenderEngine.CLASSIC -> if (isLightBackdrop) 8f else 14f
+        LyricsRenderEngine.V2_WORD_BY_WORD -> if (isLightBackdrop) 10f else 18f
+        LyricsRenderEngine.ENHANCED_GLOW -> if (isLightBackdrop) 14f else 26f
+    }
+    val glowAlpha = when (renderEngine) {
+        LyricsRenderEngine.CLASSIC -> if (isLightBackdrop) 0.14f else 0.62f
+        LyricsRenderEngine.V2_WORD_BY_WORD -> if (isLightBackdrop) 0.18f else 0.72f
+        LyricsRenderEngine.ENHANCED_GLOW -> if (isLightBackdrop) 0.24f else 0.92f
+    }
+    val glowShadow = remember(isLightBackdrop, renderEngine) {
         Shadow(
-            color = if (isLightBackdrop) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.65f),
+            color = if (isLightBackdrop) Color.Black.copy(alpha = glowAlpha) else Color.White.copy(alpha = glowAlpha),
             offset = Offset.Zero,
-            blurRadius = if (isLightBackdrop) 8f else 14f,
+            blurRadius = glowRadius,
         )
+    }
+
+    val blurModifier = if (
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !isActive &&
+        renderEngine != LyricsRenderEngine.CLASSIC &&
+        distanceFromActive >= 3
+    ) {
+        Modifier.blur(((distanceFromActive - 2).coerceAtMost(3) * 1.1f).dp)
+    } else {
+        Modifier
+    }
+
+    val originX = when (horizontalAlignment) {
+        Alignment.End -> 1f
+        Alignment.CenterHorizontally -> 0.5f
+        else -> 0f
+    }
+    val textAlign = when (horizontalAlignment) {
+        Alignment.End -> TextAlign.End
+        Alignment.CenterHorizontally -> TextAlign.Center
+        else -> TextAlign.Start
     }
     val lineHeightSp: TextUnit = (baseFontSizeSp * 1.24f).sp
 
+    val enhancedPillBg = if (isActive && renderEngine == LyricsRenderEngine.ENHANCED_GLOW) {
+        primaryInk.copy(alpha = if (isLightBackdrop) 0.08f else 0.11f)
+    } else {
+        Color.Transparent
+    }
+
     Column(
+        horizontalAlignment = horizontalAlignment,
         modifier = Modifier
             .fillMaxWidth()
+            .then(blurModifier)
             .graphicsLayer {
                 scaleX = activeScale
                 scaleY = activeScale
-                transformOrigin = TransformOrigin(0f, 0.5f)
+                alpha = depthAlpha
+                transformOrigin = TransformOrigin(originX, 0.5f)
             }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(enhancedPillBg)
             .clickable(onClick = onClick)
-            .padding(vertical = 3.dp, horizontal = 2.dp),
+            .padding(
+                vertical = if (renderEngine == LyricsRenderEngine.ENHANCED_GLOW && isActive) 8.dp else 4.dp,
+                horizontal = if (renderEngine == LyricsRenderEngine.ENHANCED_GLOW && isActive) 10.dp else 2.dp,
+            ),
     ) {
         if (isActive && line.words.isNotEmpty()) {
             val annotated = buildAnnotatedString {
                 line.words.forEachIndexed { wIdx, word ->
-                    val isLitInActiveLine = wIdx <= activeWordIndex
-                    withStyle(
-                        SpanStyle(
-                            color = if (isLitInActiveLine) primaryInk else inactiveInk,
-                            fontWeight = fontWeight,
-                            shadow = if (isLitInActiveLine) glowShadow else null,
-                        ),
-                    ) {
-                        append(word.text)
+                    val nextStart = line.words.getOrNull(wIdx + 1)?.startMs ?: line.endMs.coerceAtLeast(word.startMs + 420L)
+                    if (renderEngine == LyricsRenderEngine.CLASSIC) {
+                        val isLit = wIdx <= activeWordIndex
+                        withStyle(
+                            SpanStyle(
+                                color = if (isLit) primaryInk else inactiveInk,
+                                fontWeight = fontWeight,
+                                shadow = if (isLit) glowShadow else null,
+                            ),
+                        ) {
+                            append(word.text)
+                        }
+                    } else {
+                        val progress = KordexLyricsParser.computeWordProgress(word, nextStart, adjustedPosMs)
+                        val wordColor = lerp(inactiveInk, primaryInk, progress)
+                        withStyle(
+                            SpanStyle(
+                                color = wordColor,
+                                fontWeight = fontWeight,
+                                shadow = if (progress > 0.12f) glowShadow else null,
+                            ),
+                        ) {
+                            append(word.text)
+                        }
                     }
                 }
             }
@@ -451,6 +959,8 @@ private fun SyncedLyricLineItem(
                 fontFamily = fontFamily,
                 fontSize = baseFontSizeSp.sp,
                 lineHeight = lineHeightSp,
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
             )
         } else {
             Text(
@@ -463,6 +973,8 @@ private fun SyncedLyricLineItem(
                     color = animatedNonWordColor,
                     shadow = if (isActive) glowShadow else null,
                 ),
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 
@@ -475,6 +987,8 @@ private fun SyncedLyricLineItem(
                 fontSize = (baseFontSizeSp * 0.62f).sp,
                 lineHeight = (baseFontSizeSp * 0.80f).sp,
                 color = if (isActive) primaryInk.copy(alpha = 0.68f) else inactiveInk.copy(alpha = 0.85f),
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 
@@ -487,6 +1001,8 @@ private fun SyncedLyricLineItem(
                 fontSize = (baseFontSizeSp * 0.66f).sp,
                 lineHeight = (baseFontSizeSp * 0.86f).sp,
                 color = if (isActive) primaryInk.copy(alpha = 0.72f) else inactiveInk.copy(alpha = 0.82f),
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -529,8 +1045,8 @@ fun BottomFrostedBlurOverlay(
 }
 
 /**
- * Minimalist Apple Music-style Transport Row (Ref Images 1 & 2):
- * Clean crisp icons (Shuffle, FastRewind, Pause/Play, FastForward, Repeat/RepeatOne) without heavy circles.
+ * Minimalist Apple Music-style Transport Row:
+ * Clean crisp icons (Shuffle, FastRewind, Pause/Play, FastForward, Repeat/RepeatOne).
  */
 @Composable
 fun MinimalTransportRow(
@@ -638,7 +1154,7 @@ fun MinimalTransportRow(
 }
 
 /**
- * Interactive hardware STREAM_MUSIC Volume slider + Bluetooth / output route badge (Ref Images 1 & 2).
+ * Interactive hardware STREAM_MUSIC Volume slider + Bluetooth / output route badge.
  */
 @Composable
 fun PlayerVolumeBar(
@@ -742,7 +1258,7 @@ fun PlayerVolumeBar(
             modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
-        androidx.compose.foundation.Canvas(
+        Canvas(
             modifier = Modifier
                 .weight(1f)
                 .height(24.dp)
@@ -817,7 +1333,7 @@ fun PlayerVolumeBar(
 }
 
 /**
- * 4-Icon Minimalist Bottom Action Bar (Ref Images 1 & 2):
+ * 4-Icon Minimalist Bottom Action Bar:
  * Lyrics (with active pill when active) • Queue • Share • Sleep Timer
  */
 @Composable

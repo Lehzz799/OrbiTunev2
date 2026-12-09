@@ -85,6 +85,23 @@ class OrbiTunePlaybackService : MediaSessionService() {
                     app.audioEffects.attachToSession(audioSessionId)
                 }
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    app?.takeIf { it.isInitialized }?.playbackManager?.notifyTrackEndedFromService()
+                }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                    app?.takeIf { it.isInitialized }?.playbackManager
+                        ?.notifyAutoTransitionFromService(newPosition.positionMs)
+                }
+            }
         })
 
         val forwardingPlayer = object : ForwardingPlayer(player) {
@@ -238,6 +255,20 @@ class OrbiTunePlaybackService : MediaSessionService() {
         serviceScope.launch {
             combine(
                 app.playbackManager.playerState,
+                app.playbackManager.sleepTimerState,
+            ) { ps, sleep ->
+                PlaybackManager.shouldUseNativeRepeatOne(ps, sleep)
+            }.collect { useNativeRepeatOne ->
+                val exoRepeat = if (useNativeRepeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                if (player.repeatMode != exoRepeat) {
+                    player.repeatMode = exoRepeat
+                }
+            }
+        }
+
+        serviceScope.launch {
+            combine(
+                app.playbackManager.playerState,
                 app.libraryRepository.favorites,
                 app.currentStrings,
             ) { ps, favs, _ ->
@@ -270,6 +301,7 @@ class OrbiTunePlaybackService : MediaSessionService() {
                     ps.isPlaying &&
                     ls.trackId == track.id &&
                     activeLine != null &&
+                    !activeLine.isInstrumental &&
                     activeLine.text.isNotBlank()
 
                 val artistOrLyric = if (showLyric) {
