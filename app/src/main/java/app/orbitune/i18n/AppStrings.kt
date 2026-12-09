@@ -8,6 +8,7 @@ import app.orbitune.data.model.DynamicIslandStyle
 import app.orbitune.data.model.LandscapeLyricsSide
 import app.orbitune.data.model.LyricsRenderEngine
 import app.orbitune.data.model.NowPlayingCoverStyle
+import app.orbitune.data.model.PlaybackEffectPreset
 import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.SeekBarStyle
 
@@ -417,6 +418,34 @@ class AppStringsBuilder {
     var shareStyleClearGlass: String = ""
     var shareStyleDeepBlur: String = ""
     var shareStyleCoverTint: String = ""
+
+    var audioEffectsTitle: String = ""
+    var playbackSpeedLabel: String = ""
+    var playbackPitchLabel: String = ""
+    var effectPresetNormal: String = ""
+    var effectPresetSlowedReverb: String = ""
+    var effectPresetNightcore: String = ""
+    var effectPresetSpatial8d: String = ""
+    var effectPresetCustom: String = ""
+    var reverbEffectTitle: String = ""
+    var reverbEffectDesc: String = ""
+    var spatial8dTitle: String = ""
+    var spatial8dDesc: String = ""
+    var smartAutoplayTitle: String = ""
+    var smartAutoplayDesc: String = ""
+    var abLoopTitle: String = ""
+    var abLoopSetA: String = ""
+    var abLoopSetB: String = ""
+    var abLoopClear: String = ""
+    var abLoopPointASetFmt: String = ""
+    var abLoopActiveRangeFmt: String = ""
+    var abLoopHint: String = ""
+    var drivingModeTitle: String = ""
+    var drivingModeGestureHint: String = ""
+    var lockScreenModeBadge: String = ""
+    var lockScreenFullModeTitle: String = ""
+    var lockScreenFullModeDesc: String = ""
+    var openLockScreenModeAction: String = ""
 
     fun build(): AppStrings = AppStrings(this)
 }
@@ -828,6 +857,34 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
     val shareStyleDeepBlur: String = b.shareStyleDeepBlur
     val shareStyleCoverTint: String = b.shareStyleCoverTint
 
+    val audioEffectsTitle: String = b.audioEffectsTitle
+    val playbackSpeedLabel: String = b.playbackSpeedLabel
+    val playbackPitchLabel: String = b.playbackPitchLabel
+    val effectPresetNormal: String = b.effectPresetNormal
+    val effectPresetSlowedReverb: String = b.effectPresetSlowedReverb
+    val effectPresetNightcore: String = b.effectPresetNightcore
+    val effectPresetSpatial8d: String = b.effectPresetSpatial8d
+    val effectPresetCustom: String = b.effectPresetCustom
+    val reverbEffectTitle: String = b.reverbEffectTitle
+    val reverbEffectDesc: String = b.reverbEffectDesc
+    val spatial8dTitle: String = b.spatial8dTitle
+    val spatial8dDesc: String = b.spatial8dDesc
+    val smartAutoplayTitle: String = b.smartAutoplayTitle
+    val smartAutoplayDesc: String = b.smartAutoplayDesc
+    val abLoopTitle: String = b.abLoopTitle
+    val abLoopSetA: String = b.abLoopSetA
+    val abLoopSetB: String = b.abLoopSetB
+    val abLoopClear: String = b.abLoopClear
+    val abLoopPointASetFmt: String = b.abLoopPointASetFmt
+    val abLoopActiveRangeFmt: String = b.abLoopActiveRangeFmt
+    val abLoopHint: String = b.abLoopHint
+    val drivingModeTitle: String = b.drivingModeTitle
+    val drivingModeGestureHint: String = b.drivingModeGestureHint
+    val lockScreenModeBadge: String = b.lockScreenModeBadge
+    val lockScreenFullModeTitle: String = b.lockScreenFullModeTitle
+    val lockScreenFullModeDesc: String = b.lockScreenFullModeDesc
+    val openLockScreenModeAction: String = b.openLockScreenModeAction
+
     fun derive(block: AppStringsBuilder.() -> Unit): AppStrings =
         AppStringsBuilder().also { dst ->
             dst.navHome = navHome
@@ -1214,6 +1271,33 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
             dst.shareStyleClearGlass = shareStyleClearGlass
             dst.shareStyleDeepBlur = shareStyleDeepBlur
             dst.shareStyleCoverTint = shareStyleCoverTint
+            dst.audioEffectsTitle = audioEffectsTitle
+            dst.playbackSpeedLabel = playbackSpeedLabel
+            dst.playbackPitchLabel = playbackPitchLabel
+            dst.effectPresetNormal = effectPresetNormal
+            dst.effectPresetSlowedReverb = effectPresetSlowedReverb
+            dst.effectPresetNightcore = effectPresetNightcore
+            dst.effectPresetSpatial8d = effectPresetSpatial8d
+            dst.effectPresetCustom = effectPresetCustom
+            dst.reverbEffectTitle = reverbEffectTitle
+            dst.reverbEffectDesc = reverbEffectDesc
+            dst.spatial8dTitle = spatial8dTitle
+            dst.spatial8dDesc = spatial8dDesc
+            dst.smartAutoplayTitle = smartAutoplayTitle
+            dst.smartAutoplayDesc = smartAutoplayDesc
+            dst.abLoopTitle = abLoopTitle
+            dst.abLoopSetA = abLoopSetA
+            dst.abLoopSetB = abLoopSetB
+            dst.abLoopClear = abLoopClear
+            dst.abLoopPointASetFmt = abLoopPointASetFmt
+            dst.abLoopActiveRangeFmt = abLoopActiveRangeFmt
+            dst.abLoopHint = abLoopHint
+            dst.drivingModeTitle = drivingModeTitle
+            dst.drivingModeGestureHint = drivingModeGestureHint
+            dst.lockScreenModeBadge = lockScreenModeBadge
+            dst.lockScreenFullModeTitle = lockScreenFullModeTitle
+            dst.lockScreenFullModeDesc = lockScreenFullModeDesc
+            dst.openLockScreenModeAction = openLockScreenModeAction
         }.apply(block).build()
 
     fun themeLabel(mode: AppThemeMode): String = when (mode) {
@@ -1292,6 +1376,14 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
         LyricsRenderEngine.CLASSIC -> lyricsEngineClassic
         LyricsRenderEngine.V2_WORD_BY_WORD -> lyricsEngineV2
         LyricsRenderEngine.ENHANCED_GLOW -> lyricsEngineEnhanced
+    }
+
+    fun effectPresetLabel(preset: PlaybackEffectPreset): String = when (preset) {
+        PlaybackEffectPreset.NORMAL -> effectPresetNormal
+        PlaybackEffectPreset.SLOWED_REVERB -> effectPresetSlowedReverb
+        PlaybackEffectPreset.NIGHTCORE -> effectPresetNightcore
+        PlaybackEffectPreset.SPATIAL_8D -> effectPresetSpatial8d
+        PlaybackEffectPreset.CUSTOM -> effectPresetCustom
     }
 }
 

@@ -20,6 +20,7 @@ import app.orbitune.data.model.LandscapeLyricsSide
 import app.orbitune.data.model.LyricsRenderEngine
 import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.NowPlayingCoverStyle
+import app.orbitune.data.model.PlaybackEffectPreset
 import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.SeekBarStyle
 import app.orbitune.data.model.UserAccountState
@@ -41,6 +42,12 @@ class OrbiTunePreferences(private val context: Context) {
         val AUDIO_CELL_QUALITY = stringPreferencesKey("audio_cell_quality")
         val AUDIO_CROSSFADE_SEC = intPreferencesKey("audio_crossfade_sec")
         val AUDIO_NORMALIZATION = booleanPreferencesKey("audio_normalization")
+        val AUDIO_SMART_AUTOPLAY = booleanPreferencesKey("audio_smart_autoplay")
+        val AUDIO_SPEED = floatPreferencesKey("audio_speed")
+        val AUDIO_PITCH = floatPreferencesKey("audio_pitch")
+        val AUDIO_REVERB = booleanPreferencesKey("audio_reverb")
+        val AUDIO_SPATIAL_8D = booleanPreferencesKey("audio_spatial_8d")
+        val AUDIO_EFFECT_PRESET = stringPreferencesKey("audio_effect_preset")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val YT_COOKIE = stringPreferencesKey("yt_cookie")
         val ACCOUNT_NAME = stringPreferencesKey("account_name")
@@ -72,6 +79,7 @@ class OrbiTunePreferences(private val context: Context) {
         val NP_LYRICS_ROMANIZE = booleanPreferencesKey("np_lyrics_romanize")
         val NP_LYRICS_SYNC_OFFSET_MS = longPreferencesKey("np_lyrics_sync_offset_ms")
         val NP_LOCK_SCREEN_LYRICS = booleanPreferencesKey("np_lock_screen_lyrics")
+        val NP_LOCK_SCREEN_FULL_MODE = booleanPreferencesKey("np_lock_screen_full_mode")
         val NP_COVER_STYLE = stringPreferencesKey("np_cover_style")
         val NP_LYRICS_RENDER_ENGINE = stringPreferencesKey("np_lyrics_render_engine")
         val NP_LYRICS_ZEN_AUTO_HIDE = booleanPreferencesKey("np_lyrics_zen_auto_hide")
@@ -114,6 +122,16 @@ class OrbiTunePreferences(private val context: Context) {
                 }.getOrDefault(AudioQuality.MEDIUM),
                 crossfadeSec = (prefs[Keys.AUDIO_CROSSFADE_SEC] ?: 0).coerceIn(0, 8),
                 volumeNormalization = prefs[Keys.AUDIO_NORMALIZATION] ?: false,
+                smartAutoplayEnabled = prefs[Keys.AUDIO_SMART_AUTOPLAY] ?: true,
+                playbackSpeed = (prefs[Keys.AUDIO_SPEED] ?: 1.0f).coerceIn(0.50f, 2.00f),
+                playbackPitch = (prefs[Keys.AUDIO_PITCH] ?: 1.0f).coerceIn(0.50f, 2.00f),
+                reverbEnabled = prefs[Keys.AUDIO_REVERB] ?: false,
+                spatial8dEnabled = prefs[Keys.AUDIO_SPATIAL_8D] ?: false,
+                effectPreset = runCatching {
+                    PlaybackEffectPreset.valueOf(
+                        prefs[Keys.AUDIO_EFFECT_PRESET] ?: PlaybackEffectPreset.NORMAL.name,
+                    )
+                }.getOrDefault(PlaybackEffectPreset.NORMAL),
             )
         }
 
@@ -208,6 +226,7 @@ class OrbiTunePreferences(private val context: Context) {
                 lyricsRomanizationEnabled = prefs[Keys.NP_LYRICS_ROMANIZE] ?: false,
                 lyricsSyncOffsetMs = (prefs[Keys.NP_LYRICS_SYNC_OFFSET_MS] ?: 0L).coerceIn(-2000L, 2000L),
                 lockScreenLyricsEnabled = prefs[Keys.NP_LOCK_SCREEN_LYRICS] ?: false,
+                lockScreenFullModeEnabled = prefs[Keys.NP_LOCK_SCREEN_FULL_MODE] ?: false,
                 nowPlayingCoverStyle = runCatching {
                     NowPlayingCoverStyle.valueOf(
                         prefs[Keys.NP_COVER_STYLE] ?: NowPlayingCoverStyle.FULL_BLEED_TOP.name,
@@ -244,6 +263,12 @@ class OrbiTunePreferences(private val context: Context) {
             it[Keys.AUDIO_CELL_QUALITY] = config.cellularQuality.name
             it[Keys.AUDIO_CROSSFADE_SEC] = config.crossfadeSec.coerceIn(0, 8)
             it[Keys.AUDIO_NORMALIZATION] = config.volumeNormalization
+            it[Keys.AUDIO_SMART_AUTOPLAY] = config.smartAutoplayEnabled
+            it[Keys.AUDIO_SPEED] = config.playbackSpeed.coerceIn(0.50f, 2.00f)
+            it[Keys.AUDIO_PITCH] = config.playbackPitch.coerceIn(0.50f, 2.00f)
+            it[Keys.AUDIO_REVERB] = config.reverbEnabled
+            it[Keys.AUDIO_SPATIAL_8D] = config.spatial8dEnabled
+            it[Keys.AUDIO_EFFECT_PRESET] = config.effectPreset.name
         }
     }
 
@@ -350,6 +375,7 @@ class OrbiTunePreferences(private val context: Context) {
             it[Keys.NP_LYRICS_ROMANIZE] = config.lyricsRomanizationEnabled
             it[Keys.NP_LYRICS_SYNC_OFFSET_MS] = config.lyricsSyncOffsetMs.coerceIn(-2000L, 2000L)
             it[Keys.NP_LOCK_SCREEN_LYRICS] = config.lockScreenLyricsEnabled
+            it[Keys.NP_LOCK_SCREEN_FULL_MODE] = config.lockScreenFullModeEnabled
             it[Keys.NP_COVER_STYLE] = config.nowPlayingCoverStyle.name
             it[Keys.NP_LYRICS_RENDER_ENGINE] = config.lyricsRenderEngine.name
             it[Keys.NP_LYRICS_ZEN_AUTO_HIDE] = config.lyricsZenAutoHide

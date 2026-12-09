@@ -11,6 +11,7 @@ import app.orbitune.data.model.LyricsRenderEngine
 import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.data.model.OrbiTuneBackup
+import app.orbitune.data.model.PlaybackEffectPreset
 import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.RepeatMode
 import app.orbitune.data.model.SeekBarStyle
@@ -89,6 +90,7 @@ class OrbiTuneUnitTest {
             lyricsRomanizationEnabled = true,
             lyricsSyncOffsetMs = -500L,
             lockScreenLyricsEnabled = true,
+            lockScreenFullModeEnabled = true,
             nowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
         )
         val decoded = json.decodeFromString<NowPlayingConfig>(json.encodeToString(config))
@@ -99,6 +101,12 @@ class OrbiTuneUnitTest {
             cellularQuality = AudioQuality.LOW,
             crossfadeSec = 4,
             volumeNormalization = true,
+            smartAutoplayEnabled = false,
+            playbackSpeed = 0.85f,
+            playbackPitch = 0.88f,
+            reverbEnabled = true,
+            spatial8dEnabled = true,
+            effectPreset = PlaybackEffectPreset.SLOWED_REVERB,
         )
         val decodedAudio = json.decodeFromString<AudioPlaybackConfig>(json.encodeToString(audioCfg))
         assertEquals(audioCfg, decodedAudio)
@@ -210,6 +218,12 @@ class OrbiTuneUnitTest {
             assertTrue(s.searchLyricsTitle.isNotBlank())
             assertTrue(s.shareCardStyleTitle.isNotBlank())
             assertTrue(s.lyricsZenAutoHideTitle.isNotBlank())
+            assertTrue(s.audioEffectsTitle.isNotBlank())
+            assertTrue(s.abLoopTitle.isNotBlank())
+            assertTrue(s.drivingModeTitle.isNotBlank())
+            assertTrue(s.lockScreenFullModeTitle.isNotBlank())
+            assertTrue(s.smartAutoplayTitle.isNotBlank())
+            PlaybackEffectPreset.entries.forEach { assertTrue(s.effectPresetLabel(it).isNotBlank()) }
             LyricsRenderEngine.entries.forEach { assertTrue(s.lyricsRenderEngineLabel(it).isNotBlank()) }
             SeekBarStyle.entries.forEach { assertTrue(s.seekBarStyleLabel(it).isNotBlank()) }
             PlayerFontPreset.entries.forEach { assertTrue(s.fontPresetLabel(it).isNotBlank()) }
@@ -340,6 +354,21 @@ class OrbiTuneUnitTest {
         assertTrue(bundle.hasWordTimings)
         assertEquals("OrbitTune", bundle.lines.first { !it.isInstrumental }.text)
         assertEquals(2, bundle.lines.first { !it.isInstrumental }.words.size)
+    }
+
+    @Test
+    fun abLoopTransition_followsMarkAConfirmBAndClearRule() {
+        val markA = PlaybackManager.computeNextAbLoop(startMs = null, endMs = null, posMs = 12_000L)
+        assertEquals(12_000L to null, markA)
+
+        val invalidTooClose = PlaybackManager.computeNextAbLoop(startMs = 12_000L, endMs = null, posMs = 12_150L)
+        assertEquals(null to null, invalidTooClose)
+
+        val markB = PlaybackManager.computeNextAbLoop(startMs = 12_000L, endMs = null, posMs = 24_500L)
+        assertEquals(12_000L to 24_500L, markB)
+
+        val cleared = PlaybackManager.computeNextAbLoop(startMs = 12_000L, endMs = 24_500L, posMs = 18_000L)
+        assertEquals(null to null, cleared)
     }
 }
 

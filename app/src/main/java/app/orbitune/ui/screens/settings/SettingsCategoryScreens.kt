@@ -41,8 +41,10 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
@@ -301,6 +303,7 @@ fun LyricsSettingsScreen(
     nowPlayingConfig: NowPlayingConfig,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
+    onOpenLockScreenMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
@@ -412,6 +415,29 @@ fun LyricsSettingsScreen(
                             prefs.updateNowPlayingConfig(nowPlayingConfig.copy(lockScreenLyricsEnabled = enabled))
                         }
                     },
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                LyricsSwitchRow(
+                    icon = Icons.Filled.LockOpen,
+                    iconTint = Color(0xFF5A9DF8),
+                    title = s.lockScreenFullModeTitle,
+                    subtitle = s.lockScreenFullModeDesc,
+                    checked = nowPlayingConfig.lockScreenFullModeEnabled,
+                    testTag = "lyrics_lockscreen_full_switch",
+                    onCheckedChange = { enabled ->
+                        scope.launch {
+                            prefs.updateNowPlayingConfig(nowPlayingConfig.copy(lockScreenFullModeEnabled = enabled))
+                        }
+                    },
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                CustomizerTriggerRow(
+                    icon = Icons.Filled.LockOpen,
+                    iconTint = Color(0xFF34C759),
+                    title = s.openLockScreenModeAction,
+                    currentValue = s.open,
+                    testTag = "lyrics_open_lockscreen_preview",
+                    onClick = onOpenLockScreenMode,
                 )
                 HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
                 LyricsSwitchRow(
@@ -660,6 +686,7 @@ fun QualitySettingsScreen(
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onBack: () -> Unit,
+    onOpenAudioEffects: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalOrbiTuneColors.current
@@ -731,6 +758,20 @@ fun QualitySettingsScreen(
                         }
                     },
                 )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                LyricsSwitchRow(
+                    icon = Icons.Filled.Radio,
+                    iconTint = Color(0xFF34C759),
+                    title = s.smartAutoplayTitle,
+                    subtitle = s.smartAutoplayDesc,
+                    checked = audioPlaybackConfig.smartAutoplayEnabled,
+                    testTag = "quality_smart_autoplay_switch",
+                    onCheckedChange = { enabled ->
+                        scope.launch {
+                            prefs.updateAudioPlaybackConfig(audioPlaybackConfig.copy(smartAutoplayEnabled = enabled))
+                        }
+                    },
+                )
             }
         }
 
@@ -743,6 +784,15 @@ fun QualitySettingsScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             SettingsGroupCard {
+                SettingsCategoryRow(
+                    icon = Icons.Filled.Speed,
+                    iconTint = Color(0xFF34C759),
+                    title = s.audioEffectsTitle,
+                    subtitle = "${s.effectPresetLabel(audioPlaybackConfig.effectPreset)} • ${audioPlaybackConfig.playbackSpeed}x",
+                    testTag = "settings_audio_effects_button",
+                    onClick = onOpenAudioEffects,
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 64.dp))
                 SettingsCategoryRow(
                     icon = Icons.Filled.Equalizer,
                     iconTint = Color(0xFF5A9DF8),

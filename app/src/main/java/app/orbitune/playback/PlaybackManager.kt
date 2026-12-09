@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -25,6 +26,7 @@ import app.orbitune.data.model.DownloadTaskState
 import app.orbitune.data.model.LyricLineUi
 import app.orbitune.data.model.LyricsState
 import app.orbitune.data.model.NowPlayingConfig
+import app.orbitune.data.model.PlaybackEffectPreset
 import app.orbitune.data.model.RepeatMode
 import app.orbitune.data.model.SleepTimerState
 import app.orbitune.data.model.Track
@@ -33,6 +35,7 @@ import app.orbitune.data.prefs.OrbiTunePreferences
 import app.orbitune.i18n.AppStrings
 import app.orbitune.i18n.IndonesianStrings
 import app.orbitune.lyrics.KordexLyricsParser
+import app.orbitune.widget.OrbiTuneWidgetProvider
 import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -71,6 +74,14 @@ data class PlayerUiState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val errorMessage: String? = null,
     val gradientColors: List<Color> = listOf(Color(0xFF1E3A5F), Color(0xFF3E6CA3), Color(0xFF14243B)),
+    val abLoopStartMs: Long? = null,
+    val abLoopEndMs: Long? = null,
+    val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
+    val reverbEnabled: Boolean = false,
+    val spatial8dEnabled: Boolean = false,
+    val effectPreset: PlaybackEffectPreset = PlaybackEffectPreset.NORMAL,
+    val smartAutoplayEnabled: Boolean = true,
 )
 
 class PlaybackManager(
@@ -136,6 +147,8 @@ class PlaybackManager(
     private var crossfadeTriggeredTrackId: String? = null
     private var preResolveJob: Job? = null
     private var preResolvedForTrackId: String? = null
+    private var smartAutoplayJob: Job? = null
+    private var smartAutoplayFetchedForId: String? = null
     private var upcomingShuffleIndex: Int? = null
     private val preResolvedUris = ConcurrentHashMap<String, Pair<Uri, Long>>()
     private var lastEndedKey: String? = null
@@ -182,12 +195,28 @@ class PlaybackManager(
                 val ids = favs.mapTo(HashSet()) { it.id }
                 favoriteIdsCache = ids
                 _favoriteIds.value = ids
+                OrbiTuneWidgetProvider.requestUpdate(context)
             }
         }
         scope.launch {
             prefs.audioPlaybackConfig.collectLatest { cfg ->
                 latestAudioConfig = cfg
                 audioEffects?.setNormalizationEnabled(cfg.volumeNormalization)
+                audioEffects?.setReverbEnabled(cfg.reverbEnabled)
+                spectrumProcessor.spatial8dEnabled = cfg.spatial8dEnabled
+                val safeSpeed = cfg.playbackSpeed.coerceIn(0.5f, 2.0f)
+                val safePitch = cfg.playbackPitch.coerceIn(0.5f, 2.0f)
+                mediaController?.setPlaybackParameters(PlaybackParameters(safeSpeed, safePitch))
+                _playerState.update {
+                    it.copy(
+                        playbackSpeed = safeSpeed,
+                        playbackPitch = safePitch,
+                        reverbEnabled = cfg.reverbEnabled,
+                        spatial8dEnabled = cfg.spatial8dEnabled,
+                        effectPreset = cfg.effectPreset,
+                        smartAutoplayEnabled = cfg.smartAutoplayEnabled,
+                    )
+                }
                 if (cfg.crossfadeSec == 0) {
                     mediaController?.volume = 1f
                 }
@@ -229,6 +258,9 @@ class PlaybackManager(
                         .onSuccess { controller ->
                             mediaController = controller
                             controller.addListener(playerListener)
+                            val safeSpeed = latestAudioConfig.playbackSpeed.coerceIn(0.5f, 2.0f)
+                            val safePitch = latestAudioConfig.playbackPitch.coerceIn(0.5f, 2.0f)
+                            controller.setPlaybackParameters(PlaybackParameters(safeSpeed, safePitch))
                             pendingTrackAfterConnect?.let { pending ->
                                 pendingTrackAfterConnect = null
                                 loadAndPlayTrack(pending)
@@ -269,6 +301,7 @@ class PlaybackManager(
             } else {
                 lastTickElapsedMs = SystemClock.elapsedRealtime()
             }
+            OrbiTuneWidgetProvider.requestUpdate(context)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -353,6 +386,27 @@ class PlaybackManager(
                         pendingListeningSliceMs += delta
                         if (pendingListeningSliceMs >= 5_000L) {
                             flushListeningSlice()
+                        }
+                    }
+
+                    // Enforce A-B segment loop when both markers are set
+                    val stateSnap = _playerState.value
+                    val loopA = stateSnap.abLoopStartMs
+                    val loopB = stateSnap.abLoopEndMs
+                    if (loopA != null && loopB != null && loopB > loopA && mc.isPlaying && pos >= loopB) {
+                        mc.seekTo(loopA)
+                    }
+
+                    // Prefetch Smart Autoplay Radio tracks near end of final queue item
+                    if (mc.isPlaying && dur > 12_000L && (dur - pos) in 1L..10_000L &&
+                        !hasNextTrack() && stateSnap.repeatMode == RepeatMode.OFF &&
+                        latestAudioConfig.smartAutoplayEnabled && !track.isLocal &&
+                        smartAutoplayFetchedForId != track.id
+                    ) {
+                        smartAutoplayFetchedForId = track.id
+                        smartAutoplayJob?.cancel()
+                        smartAutoplayJob = scope.launch {
+                            appendSmartAutoplayRadio(track)
                         }
                     }
 
@@ -672,9 +726,127 @@ class PlaybackManager(
 
         if (hasNextTrack()) {
             skipNext()
+        } else if (latestAudioConfig.smartAutoplayEnabled && st.currentTrack != null && !st.currentTrack.isLocal) {
+            val endedTrack = st.currentTrack
+            scope.launch {
+                val added = appendSmartAutoplayRadio(endedTrack)
+                if (added > 0 && hasNextTrack()) {
+                    skipNext()
+                } else {
+                    _playerState.update { it.copy(isPlaying = false, positionMs = 0L) }
+                }
+            }
         } else {
             _playerState.update { it.copy(isPlaying = false, positionMs = 0L) }
         }
+    }
+
+    private suspend fun appendSmartAutoplayRadio(seedTrack: Track): Int {
+        val result = ytManager.loadUpNext(seedTrack.id).getOrNull() ?: return 0
+        val existingIds = _playerState.value.queue.mapTo(HashSet()) { it.id }
+        val fresh = result.items.map { it.toTrack() }.filter { it.id !in existingIds && it.id != seedTrack.id }
+        if (fresh.isNotEmpty()) {
+            _playerState.update { state ->
+                val curIds = state.queue.mapTo(HashSet()) { it.id }
+                val toAdd = fresh.filterNot { it.id in curIds }
+                state.copy(queue = state.queue + toAdd)
+            }
+        }
+        return fresh.size
+    }
+
+    fun applyEffectPreset(preset: PlaybackEffectPreset) {
+        scope.launch {
+            val cur = latestAudioConfig
+            val updated = when (preset) {
+                PlaybackEffectPreset.NORMAL -> cur.copy(
+                    playbackSpeed = 1.0f,
+                    playbackPitch = 1.0f,
+                    reverbEnabled = false,
+                    spatial8dEnabled = false,
+                    effectPreset = PlaybackEffectPreset.NORMAL,
+                )
+                PlaybackEffectPreset.SLOWED_REVERB -> cur.copy(
+                    playbackSpeed = 0.85f,
+                    playbackPitch = 0.88f,
+                    reverbEnabled = true,
+                    spatial8dEnabled = false,
+                    effectPreset = PlaybackEffectPreset.SLOWED_REVERB,
+                )
+                PlaybackEffectPreset.NIGHTCORE -> cur.copy(
+                    playbackSpeed = 1.25f,
+                    playbackPitch = 1.22f,
+                    reverbEnabled = false,
+                    spatial8dEnabled = false,
+                    effectPreset = PlaybackEffectPreset.NIGHTCORE,
+                )
+                PlaybackEffectPreset.SPATIAL_8D -> cur.copy(
+                    playbackSpeed = 1.0f,
+                    playbackPitch = 1.0f,
+                    reverbEnabled = true,
+                    spatial8dEnabled = true,
+                    effectPreset = PlaybackEffectPreset.SPATIAL_8D,
+                )
+                PlaybackEffectPreset.CUSTOM -> cur.copy(effectPreset = PlaybackEffectPreset.CUSTOM)
+            }
+            prefs.updateAudioPlaybackConfig(updated)
+        }
+    }
+
+    fun setSpeedAndPitch(speed: Float, pitch: Float) {
+        scope.launch {
+            val s = speed.coerceIn(0.5f, 2.0f)
+            val p = pitch.coerceIn(0.5f, 2.0f)
+            prefs.updateAudioPlaybackConfig(
+                latestAudioConfig.copy(
+                    playbackSpeed = s,
+                    playbackPitch = p,
+                    effectPreset = PlaybackEffectPreset.CUSTOM,
+                ),
+            )
+        }
+    }
+
+    fun setReverbEnabled(enabled: Boolean) {
+        scope.launch {
+            prefs.updateAudioPlaybackConfig(
+                latestAudioConfig.copy(
+                    reverbEnabled = enabled,
+                    effectPreset = PlaybackEffectPreset.CUSTOM,
+                ),
+            )
+        }
+    }
+
+    fun setSpatial8dEnabled(enabled: Boolean) {
+        scope.launch {
+            prefs.updateAudioPlaybackConfig(
+                latestAudioConfig.copy(
+                    spatial8dEnabled = enabled,
+                    effectPreset = PlaybackEffectPreset.CUSTOM,
+                ),
+            )
+        }
+    }
+
+    fun setSmartAutoplayEnabled(enabled: Boolean) {
+        scope.launch {
+            prefs.updateAudioPlaybackConfig(
+                latestAudioConfig.copy(smartAutoplayEnabled = enabled),
+            )
+        }
+    }
+
+    fun toggleAbLoopPoint() {
+        val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: _playerState.value.positionMs
+        _playerState.update { st ->
+            val (nextA, nextB) = computeNextAbLoop(st.abLoopStartMs, st.abLoopEndMs, pos)
+            st.copy(abLoopStartMs = nextA, abLoopEndMs = nextB)
+        }
+    }
+
+    fun clearAbLoop() {
+        _playerState.update { it.copy(abLoopStartMs = null, abLoopEndMs = null) }
     }
 
     private fun loadAndPlayTrack(track: Track, fadeIn: Boolean = false) {
@@ -682,6 +854,7 @@ class PlaybackManager(
         pendingListeningTrack = track
         crossfadeTriggeredTrackId = null
         preResolvedForTrackId = null
+        smartAutoplayFetchedForId = null
         upcomingShuffleIndex = null
         lastEndedKey = null
 
@@ -700,8 +873,11 @@ class PlaybackManager(
                 positionMs = 0L,
                 durationMs = track.durationSec * 1000L,
                 errorMessage = null,
+                abLoopStartMs = null,
+                abLoopEndMs = null,
             )
         }
+        OrbiTuneWidgetProvider.requestUpdate(context)
 
         extractArtworkColors(track.thumbnailUrl)
         loadLyricsForTrack(track)
@@ -730,6 +906,9 @@ class PlaybackManager(
                             .build()
 
                         syncControllerRepeatMode()
+                        val safeSpeed = latestAudioConfig.playbackSpeed.coerceIn(0.5f, 2.0f)
+                        val safePitch = latestAudioConfig.playbackPitch.coerceIn(0.5f, 2.0f)
+                        mc.setPlaybackParameters(PlaybackParameters(safeSpeed, safePitch))
                         mc.setMediaItem(mediaItem)
                         mc.prepare()
                         if (fadeIn && latestAudioConfig.crossfadeSec > 0) {
@@ -1184,6 +1363,21 @@ class PlaybackManager(
             if (sleepTimer.isActive && sleepTimer.finishCurrentSong) return false
             return playerState.repeatMode == RepeatMode.ONE ||
                 (playerState.repeatMode == RepeatMode.ALL && playerState.queue.size <= 1)
+        }
+
+        fun computeNextAbLoop(
+            startMs: Long?,
+            endMs: Long?,
+            posMs: Long,
+        ): Pair<Long?, Long?> {
+            val safePos = posMs.coerceAtLeast(0L)
+            return when {
+                startMs == null -> safePos to null
+                endMs == null -> {
+                    if (safePos > startMs + 300L) startMs to safePos else null to null
+                }
+                else -> null to null
+            }
         }
     }
 }

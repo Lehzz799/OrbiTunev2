@@ -1,5 +1,6 @@
 package app.orbitune
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -52,6 +53,8 @@ import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.i18n.formatLocalized
 import app.orbitune.ui.components.AddToPlaylistDialog
+import app.orbitune.ui.components.AudioEffectsBottomSheet
+import app.orbitune.ui.components.DrivingModeOverlay
 import app.orbitune.ui.components.EqualizerBottomSheet
 import app.orbitune.ui.components.FloatingHotbar
 import app.orbitune.ui.components.MainTab
@@ -73,6 +76,7 @@ import app.orbitune.ui.screens.home.HomeScreen
 import app.orbitune.ui.screens.library.LibraryScreen
 import app.orbitune.ui.screens.onboarding.OnboardingScreen
 import app.orbitune.ui.screens.player.FullLyricsScreen
+import app.orbitune.ui.screens.player.LockScreenLyricsActivity
 import app.orbitune.ui.screens.player.NowPlayingScreen
 import app.orbitune.ui.screens.search.SearchScreen
 import app.orbitune.ui.screens.settings.BackupSettingsScreen
@@ -223,14 +227,26 @@ private fun OrbiTuneRoot(
 
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var showFullLyrics by rememberSaveable { mutableStateOf(false) }
+    var showDrivingMode by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showAudioEffectsSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showPlayerCustomizerSheet by remember { mutableStateOf(false) }
     var showShareLyricCard by remember { mutableStateOf(false) }
     var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamePlaylistTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
+
+    fun openLockScreenLyricsPreview() {
+        runCatching {
+            app.startActivity(
+                Intent(app, LockScreenLyricsActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                },
+            )
+        }
+    }
 
     val selectedTab = when {
         currentRoute.contains("RouteSearch") -> MainTab.SEARCH
@@ -464,6 +480,7 @@ private fun OrbiTuneRoot(
                                 nowPlayingConfig = nowPlayingConfig,
                                 bottomContentPadding = bottomContentPadding,
                                 onBack = { navController.popBackStack() },
+                                onOpenLockScreenMode = ::openLockScreenLyricsPreview,
                             )
                         }
 
@@ -494,6 +511,7 @@ private fun OrbiTuneRoot(
                                 onOpenEqualizer = { showEqualizerSheet = true },
                                 onOpenSleepTimer = { showSleepTimerSheet = true },
                                 onBack = { navController.popBackStack() },
+                                onOpenAudioEffects = { showAudioEffectsSheet = true },
                             )
                         }
 
@@ -640,7 +658,7 @@ private fun OrbiTuneRoot(
         }
 
         // Bottom Floating Mini Player + iOS 26 Hotbar
-        if (!hideBottomChrome && !showNowPlaying && !showFullLyrics) {
+        if (!hideBottomChrome && !showNowPlaying && !showFullLyrics && !showDrivingMode) {
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -706,6 +724,10 @@ private fun OrbiTuneRoot(
                 onViewAlbum = ::openAlbumForTrack,
                 onOpenSleepTimer = { showSleepTimerSheet = true },
                 onOpenEqualizer = { showEqualizerSheet = true },
+                onOpenAudioEffects = { showAudioEffectsSheet = true },
+                onOpenDrivingMode = { showDrivingMode = true },
+                onToggleAbLoop = { app.playbackManager.toggleAbLoopPoint() },
+                onOpenLockScreenMode = ::openLockScreenLyricsPreview,
             )
         }
 
@@ -743,6 +765,29 @@ private fun OrbiTuneRoot(
                 onSearchManualLyrics = { qTitle, qArtist ->
                     app.playbackManager.searchManualLyrics(qTitle, qArtist)
                 },
+                onOpenAudioEffects = { showAudioEffectsSheet = true },
+                onOpenDrivingMode = { showDrivingMode = true },
+                onOpenLockScreenMode = ::openLockScreenLyricsPreview,
+            )
+        }
+
+        // High-Contrast Gesture / Driving Mode Overlay
+        AnimatedVisibility(
+            visible = showDrivingMode && playerState.currentTrack != null,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it },
+        ) {
+            val currentTrack = playerState.currentTrack
+            DrivingModeOverlay(
+                playerState = playerState,
+                lyricsState = lyricsState,
+                isFavorite = currentTrack != null && currentTrack.id in favoriteIds,
+                onTogglePlayPause = { app.playbackManager.togglePlayPause() },
+                onSkipNext = { app.playbackManager.skipNext() },
+                onSkipPrevious = { app.playbackManager.skipPrevious() },
+                onToggleFavorite = { currentTrack?.let(::toggleFavoriteTrack) },
+                onToggleAbLoop = { app.playbackManager.toggleAbLoopPoint() },
+                onClose = { showDrivingMode = false },
             )
         }
     }
@@ -756,6 +801,23 @@ private fun OrbiTuneRoot(
             onMoveItem = { from, to -> app.playbackManager.moveQueueItem(from, to) },
             onRemoveItem = { app.playbackManager.removeQueueItem(it) },
             onDismiss = { showQueueSheet = false },
+            smartAutoplayEnabled = audioPlaybackConfig.smartAutoplayEnabled,
+            onToggleSmartAutoplay = { app.playbackManager.setSmartAutoplayEnabled(it) },
+        )
+    }
+
+    if (showAudioEffectsSheet) {
+        AudioEffectsBottomSheet(
+            playerState = playerState,
+            audioConfig = audioPlaybackConfig,
+            onApplyPreset = { app.playbackManager.applyEffectPreset(it) },
+            onSetSpeedAndPitch = { spd, ptc -> app.playbackManager.setSpeedAndPitch(spd, ptc) },
+            onSetReverbEnabled = { app.playbackManager.setReverbEnabled(it) },
+            onSetSpatial8dEnabled = { app.playbackManager.setSpatial8dEnabled(it) },
+            onSetSmartAutoplayEnabled = { app.playbackManager.setSmartAutoplayEnabled(it) },
+            onToggleAbLoop = { app.playbackManager.toggleAbLoopPoint() },
+            onClearAbLoop = { app.playbackManager.clearAbLoop() },
+            onDismiss = { showAudioEffectsSheet = false },
         )
     }
 

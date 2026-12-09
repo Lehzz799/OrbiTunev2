@@ -37,6 +37,31 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.screens.player.LockScreenLyricsActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.OrbiTune" />
+
+        <receiver
+            android:name=".widget.OrbiTuneWidgetProvider"
+            android:exported="false"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.orbitune.widget.ACTION_PLAY_PAUSE" />
+                <action android:name="app.orbitune.widget.ACTION_NEXT" />
+                <action android:name="app.orbitune.widget.ACTION_PREV" />
+                <action android:name="app.orbitune.widget.ACTION_FAVORITE" />
+                <action android:name="app.orbitune.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/orbitune_widget_info" />
+        </receiver>
+
         <service
             android:name=".playback.OrbiTunePlaybackService"
             android:exported="true"

@@ -140,6 +140,14 @@ enum class LyricsRenderEngine {
     ENHANCED_GLOW,
 }
 
+enum class PlaybackEffectPreset {
+    NORMAL,
+    SLOWED_REVERB,
+    NIGHTCORE,
+    SPATIAL_8D,
+    CUSTOM,
+}
+
 @Serializable
 data class NowPlayingConfig(
     val seekBarStyle: SeekBarStyle = SeekBarStyle.CLASSIC_CAPSULE,
@@ -156,6 +164,7 @@ data class NowPlayingConfig(
     val lyricsRomanizationEnabled: Boolean = false,
     val lyricsSyncOffsetMs: Long = 0L,
     val lockScreenLyricsEnabled: Boolean = false,
+    val lockScreenFullModeEnabled: Boolean = false,
     val nowPlayingCoverStyle: NowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
     val lyricsRenderEngine: LyricsRenderEngine = LyricsRenderEngine.V2_WORD_BY_WORD,
     val lyricsZenAutoHide: Boolean = true,
@@ -167,6 +176,12 @@ data class AudioPlaybackConfig(
     val cellularQuality: AudioQuality = AudioQuality.MEDIUM,
     val crossfadeSec: Int = 0,
     val volumeNormalization: Boolean = false,
+    val smartAutoplayEnabled: Boolean = true,
+    val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
+    val reverbEnabled: Boolean = false,
+    val spatial8dEnabled: Boolean = false,
+    val effectPreset: PlaybackEffectPreset = PlaybackEffectPreset.NORMAL,
 )
 
 data class HomeShelf(

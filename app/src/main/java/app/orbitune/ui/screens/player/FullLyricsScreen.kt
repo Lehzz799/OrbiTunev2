@@ -29,11 +29,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
@@ -114,6 +117,9 @@ fun FullLyricsScreen(
     onOpenShareLyricCard: () -> Unit,
     onClose: () -> Unit,
     onSearchManualLyrics: (String, String) -> Unit = { _, _ -> },
+    onOpenAudioEffects: () -> Unit = {},
+    onOpenDrivingMode: () -> Unit = {},
+    onOpenLockScreenMode: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val s = LocalAppStrings.current
@@ -444,6 +450,30 @@ fun FullLyricsScreen(
                                         },
                                     )
                                 }
+                                DropdownMenuItem(
+                                    text = { Text(s.audioEffectsTitle) },
+                                    leadingIcon = { Icon(Icons.Filled.Speed, contentDescription = null) },
+                                    onClick = {
+                                        moreExpanded = false
+                                        onOpenAudioEffects()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(s.drivingModeTitle) },
+                                    leadingIcon = { Icon(Icons.Filled.DirectionsCar, contentDescription = null) },
+                                    onClick = {
+                                        moreExpanded = false
+                                        onOpenDrivingMode()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(s.openLockScreenModeAction) },
+                                    leadingIcon = { Icon(Icons.Filled.LockOpen, contentDescription = null) },
+                                    onClick = {
+                                        moreExpanded = false
+                                        onOpenLockScreenMode()
+                                    },
+                                )
                                 DropdownMenuItem(
                                     text = { Text(s.settingsCategoryLyrics) },
                                     leadingIcon = { Icon(Icons.Filled.Translate, contentDescription = null) },

@@ -37,17 +37,21 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QueuePlayNext
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -135,6 +139,10 @@ fun NowPlayingScreen(
     onViewAlbum: (Track) -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenEqualizer: () -> Unit,
+    onOpenAudioEffects: () -> Unit = {},
+    onOpenDrivingMode: () -> Unit = {},
+    onToggleAbLoop: () -> Unit = {},
+    onOpenLockScreenMode: () -> Unit = {},
 ) {
     val track = playerState.currentTrack
     if (track == null) {
@@ -337,6 +345,10 @@ fun NowPlayingScreen(
                     onOpenLyricsSettings = onOpenLyricsSettings,
                     onOpenSleepTimer = onOpenSleepTimer,
                     onOpenEqualizer = onOpenEqualizer,
+                    onOpenAudioEffects = onOpenAudioEffects,
+                    onOpenDrivingMode = onOpenDrivingMode,
+                    onToggleAbLoop = onToggleAbLoop,
+                    onOpenLockScreenMode = onOpenLockScreenMode,
                 )
                 LandscapeNowPlayingBody(
                     track = track,
@@ -507,6 +519,10 @@ fun NowPlayingScreen(
                                     onOpenLyricsSettings = onOpenLyricsSettings,
                                     onOpenSleepTimer = onOpenSleepTimer,
                                     onOpenEqualizer = onOpenEqualizer,
+                                    onOpenAudioEffects = onOpenAudioEffects,
+                                    onOpenDrivingMode = onOpenDrivingMode,
+                                    onToggleAbLoop = onToggleAbLoop,
+                                    onOpenLockScreenMode = onOpenLockScreenMode,
                                 )
                             }
                         }
@@ -531,6 +547,13 @@ fun NowPlayingScreen(
                             lyricTextScale = nowPlayingConfig.lyricTextScale,
                         )
                     }
+
+                    NowPlayingStatusPillsRow(
+                        playerState = playerState,
+                        inkColor = inkColor,
+                        onOpenAudioEffects = onOpenAudioEffects,
+                        onToggleAbLoop = onToggleAbLoop,
+                    )
 
                     Spacer(modifier = Modifier.height(4.dp))
 
@@ -660,6 +683,10 @@ fun NowPlayingScreen(
                     onOpenLyricsSettings = onOpenLyricsSettings,
                     onOpenSleepTimer = onOpenSleepTimer,
                     onOpenEqualizer = onOpenEqualizer,
+                    onOpenAudioEffects = onOpenAudioEffects,
+                    onOpenDrivingMode = onOpenDrivingMode,
+                    onToggleAbLoop = onToggleAbLoop,
+                    onOpenLockScreenMode = onOpenLockScreenMode,
                 )
 
                 Column(
@@ -740,6 +767,13 @@ fun NowPlayingScreen(
                                 lyricTextScale = nowPlayingConfig.lyricTextScale,
                             )
                         }
+
+                        NowPlayingStatusPillsRow(
+                            playerState = playerState,
+                            inkColor = Color.White,
+                            onOpenAudioEffects = onOpenAudioEffects,
+                            onToggleAbLoop = onToggleAbLoop,
+                        )
                     }
 
                     val dur = playerState.durationMs.coerceAtLeast(1L)
@@ -919,6 +953,10 @@ private fun NowPlayingOptionsMenu(
     onOpenLyricsSettings: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenEqualizer: () -> Unit,
+    onOpenAudioEffects: () -> Unit,
+    onOpenDrivingMode: () -> Unit,
+    onToggleAbLoop: () -> Unit,
+    onOpenLockScreenMode: () -> Unit,
 ) {
     val s = LocalAppStrings.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
@@ -954,6 +992,26 @@ private fun NowPlayingOptionsMenu(
             leadingIcon = { Icon(Icons.Filled.Lyrics, contentDescription = null) },
             onClick = { onDismiss(); onOpenShareLyricCard() },
         )
+        DropdownMenuItem(
+            text = { Text(s.audioEffectsTitle) },
+            leadingIcon = { Icon(Icons.Filled.Speed, contentDescription = null) },
+            onClick = { onDismiss(); onOpenAudioEffects() },
+        )
+        DropdownMenuItem(
+            text = { Text(s.abLoopTitle) },
+            leadingIcon = { Icon(Icons.Filled.Repeat, contentDescription = null) },
+            onClick = { onDismiss(); onToggleAbLoop() },
+        )
+        DropdownMenuItem(
+            text = { Text(s.drivingModeTitle) },
+            leadingIcon = { Icon(Icons.Filled.DirectionsCar, contentDescription = null) },
+            onClick = { onDismiss(); onOpenDrivingMode() },
+        )
+        DropdownMenuItem(
+            text = { Text(s.openLockScreenModeAction) },
+            leadingIcon = { Icon(Icons.Filled.LockOpen, contentDescription = null) },
+            onClick = { onDismiss(); onOpenLockScreenMode() },
+        )
         if (!track.isLocal) {
             DropdownMenuItem(
                 text = { Text(s.viewArtist) },
@@ -986,6 +1044,80 @@ private fun NowPlayingOptionsMenu(
             leadingIcon = { Icon(Icons.Filled.Equalizer, contentDescription = null) },
             onClick = { onDismiss(); onOpenEqualizer() },
         )
+    }
+}
+
+@Composable
+private fun NowPlayingStatusPillsRow(
+    playerState: PlayerUiState,
+    inkColor: Color,
+    onOpenAudioEffects: () -> Unit,
+    onToggleAbLoop: () -> Unit,
+) {
+    val s = LocalAppStrings.current
+    val hasEffect = playerState.playbackSpeed != 1.0f ||
+        playerState.playbackPitch != 1.0f ||
+        playerState.reverbEnabled ||
+        playerState.spatial8dEnabled
+    val hasAb = playerState.abLoopStartMs != null
+    if (!hasEffect && !hasAb) return
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (hasEffect) {
+            Surface(
+                shape = CircleShape,
+                color = inkColor.copy(alpha = 0.12f),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenAudioEffects),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Filled.Speed, contentDescription = null, tint = inkColor, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = "${s.effectPresetLabel(playerState.effectPreset)} • ${playerState.playbackSpeed}x",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = inkColor,
+                    )
+                }
+            }
+        }
+        if (hasAb) {
+            val abLabel = if (playerState.abLoopEndMs != null) {
+                "A-B ${formatMillis(playerState.abLoopStartMs!!)}–${formatMillis(playerState.abLoopEndMs!!)}"
+            } else {
+                "A: ${formatMillis(playerState.abLoopStartMs!!)} → B?"
+            }
+            Surface(
+                shape = CircleShape,
+                color = inkColor.copy(alpha = 0.14f),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleAbLoop),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Filled.Repeat, contentDescription = null, tint = inkColor, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = abLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = inkColor,
+                    )
+                }
+            }
+        }
     }
 }
 

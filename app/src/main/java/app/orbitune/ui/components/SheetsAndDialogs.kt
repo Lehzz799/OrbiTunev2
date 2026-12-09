@@ -73,6 +73,8 @@ fun QueueBottomSheet(
     onMoveItem: (Int, Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
     onDismiss: () -> Unit,
+    smartAutoplayEnabled: Boolean = true,
+    onToggleSmartAutoplay: ((Boolean) -> Unit)? = null,
 ) {
     val colors = LocalOrbiTuneColors.current
     val s = LocalAppStrings.current
@@ -88,8 +90,27 @@ fun QueueBottomSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary,
-                modifier = Modifier.padding(bottom = 12.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
             )
+            if (onToggleSmartAutoplay != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.surfaceElevated,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(s.smartAutoplayTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Text(s.smartAutoplayDesc, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(checked = smartAutoplayEnabled, onCheckedChange = onToggleSmartAutoplay)
+                    }
+                }
+            }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(queue, key = { idx, t -> "q_${idx}_${t.id}" }) { idx, track ->
                     val isCurrent = idx == currentIndex

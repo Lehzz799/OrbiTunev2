@@ -1,11 +1,15 @@
 package app.orbitune.playback
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -17,6 +21,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -25,6 +30,9 @@ import app.orbitune.MainActivity
 import app.orbitune.OrbiTuneApp
 import app.orbitune.R
 import app.orbitune.data.model.RepeatMode
+import app.orbitune.overlay.canDrawSystemOverlays
+import app.orbitune.ui.screens.player.LockScreenLyricsActivity
+import app.orbitune.widget.OrbiTuneWidgetProvider
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +51,11 @@ class OrbiTunePlaybackService : MediaSessionService() {
 
     @Volatile
     private var overrideMediaMetadata: MediaMetadata? = null
+
+    @Volatile
+    private var lockScreenFullModeEnabled: Boolean = false
+
+    private var screenOnReceiver: BroadcastReceiver? = null
     private val sessionListeners = CopyOnWriteArrayList<Player.Listener>()
 
     @OptIn(UnstableApi::class)
@@ -245,8 +258,51 @@ class OrbiTunePlaybackService : MediaSessionService() {
             .setCallback(sessionCallback)
             .build()
 
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(OrbiTuneApp.PLAYBACK_CHANNEL_ID)
+            .build()
+            .apply {
+                setSmallIcon(R.drawable.ic_stat_orbitune)
+            }
+        setMediaNotificationProvider(notificationProvider)
+
         if (app != null && app.isInitialized) {
             observeNotificationAndLockScreenState(app)
+            registerLockScreenWakeReceiver(app)
+        }
+    }
+
+    private fun registerLockScreenWakeReceiver(app: OrbiTuneApp) {
+        if (screenOnReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != Intent.ACTION_SCREEN_ON) return
+                if (!app.isInitialized || !lockScreenFullModeEnabled) return
+                val ps = app.playbackManager.playerState.value
+                if (!ps.isPlaying || ps.currentTrack == null) return
+                val km = getSystemService(KeyguardManager::class.java)
+                if (km?.isKeyguardLocked != true) return
+                if (!canDrawSystemOverlays(this@OrbiTunePlaybackService)) return
+                runCatching {
+                    val launch = Intent(this@OrbiTunePlaybackService, LockScreenLyricsActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP,
+                        )
+                    }
+                    startActivity(launch)
+                }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                receiver,
+                IntentFilter(Intent.ACTION_SCREEN_ON),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            screenOnReceiver = receiver
         }
     }
 
@@ -278,6 +334,7 @@ class OrbiTunePlaybackService : MediaSessionService() {
                 mediaSession?.setCustomLayout(
                     buildNotificationButtons(app, shuffle, repeat, fav),
                 )
+                OrbiTuneWidgetProvider.requestUpdate(this@OrbiTunePlaybackService)
             }
         }
 
@@ -288,6 +345,7 @@ class OrbiTunePlaybackService : MediaSessionService() {
                 app.playbackManager.lyricsState,
                 app.prefs.nowPlayingConfig,
             ) { ps, ls, cfg ->
+                lockScreenFullModeEnabled = cfg.lockScreenFullModeEnabled
                 Triple(ps, ls, cfg)
             }.collect { (ps, ls, cfg) ->
                 val track = ps.currentTrack
@@ -385,6 +443,8 @@ class OrbiTunePlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        screenOnReceiver?.let { runCatching { unregisterReceiver(it) } }
+        screenOnReceiver = null
         serviceScope.cancel()
         mediaSession?.run {
             player.release()

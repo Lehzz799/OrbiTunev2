@@ -8,12 +8,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Extracts real-time 16-band audio energy levels from decoded PCM audio without
- * needing RECORD_AUDIO permission, feeding the Dynamic Island spectrum visualizer.
+ * needing RECORD_AUDIO permission, feeding Dynamic Island & seekbar spectrum visualizers.
+ * Also provides smooth stereo 8D auto-pan modulation when [spatial8dEnabled] is active.
  */
 @UnstableApi
 class SpectrumAudioProcessor : BaseAudioProcessor() {
@@ -23,10 +26,19 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     private val _spectrumFlow = MutableStateFlow(List(bandCount) { 0f })
     val spectrumFlow: StateFlow<List<Float>> = _spectrumFlow.asStateFlow()
 
+    @Volatile
+    var spatial8dEnabled: Boolean = false
+
+    private var spatialPhaseRad: Double = 0.0
+    private var currentSampleRateHz: Int = 44_100
+    private var currentChannelCount: Int = 2
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             return AudioFormat.NOT_SET
         }
+        currentSampleRateHz = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
+        currentChannelCount = inputAudioFormat.channelCount.coerceAtLeast(1)
         return inputAudioFormat
     }
 
@@ -34,8 +46,6 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        // Read a quick pass of PCM 16-bit samples to compute real-time band magnitudes
-        // without altering the audio passed through to outputBuffer.
         val readCopy = inputBuffer.asReadOnlyBuffer().order(inputBuffer.order())
         val sampleCount = remaining / 2
         if (sampleCount >= bandCount) {
@@ -61,12 +71,36 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
         }
 
         val out = replaceOutputBuffer(remaining)
-        out.put(inputBuffer)
+        if (spatial8dEnabled && currentChannelCount == 2) {
+            // Orbit around head at ~0.14 Hz (one 360-deg cycle every ~7 seconds)
+            val phaseStep = (2.0 * PI * 0.14) / currentSampleRateHz.toDouble()
+            val work = inputBuffer.order()
+            out.order(work)
+            while (inputBuffer.remaining() >= 4) {
+                val left = inputBuffer.short.toInt()
+                val right = inputBuffer.short.toInt()
+                val pan = sin(spatialPhaseRad) // -1.0 (left) .. +1.0 (right)
+                val gainL = (0.72 - 0.38 * pan).toFloat().coerceIn(0.32f, 1.12f)
+                val gainR = (0.72 + 0.38 * pan).toFloat().coerceIn(0.32f, 1.12f)
+                val outL = (left * gainL).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                val outR = (right * gainR).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                out.putShort(outL)
+                out.putShort(outR)
+                spatialPhaseRad += phaseStep
+                if (spatialPhaseRad >= 2.0 * PI) spatialPhaseRad -= 2.0 * PI
+            }
+            if (inputBuffer.hasRemaining()) {
+                out.put(inputBuffer)
+            }
+        } else {
+            out.put(inputBuffer)
+        }
         out.flip()
     }
 
     override fun onReset() {
         smoothedBands.fill(0f)
+        spatialPhaseRad = 0.0
         _spectrumFlow.value = List(bandCount) { 0f }
     }
 

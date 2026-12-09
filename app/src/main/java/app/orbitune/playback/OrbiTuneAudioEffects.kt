@@ -3,6 +3,7 @@ package app.orbitune.playback
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
 import app.orbitune.data.model.EqBandUi
 import app.orbitune.data.model.EqualizerState
 import app.orbitune.data.prefs.OrbiTunePreferences
@@ -23,7 +24,9 @@ class OrbiTuneAudioEffects(
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var presetReverb: PresetReverb? = null
     private var normalizationEnabled: Boolean = false
+    private var reverbEnabled: Boolean = false
     private var currentSessionId: Int = 0
 
     private val _state = MutableStateFlow(EqualizerState())
@@ -38,12 +41,14 @@ class OrbiTuneAudioEffects(
             val saved = prefs.eqSavedSettings.first()
             val audioCfg = prefs.audioPlaybackConfig.first()
             normalizationEnabled = audioCfg.volumeNormalization
+            reverbEnabled = audioCfg.reverbEnabled
             initEffects(
                 sessionId = audioSessionId,
                 savedEnabled = saved.first,
                 savedBass = saved.second,
                 savedBands = saved.third,
                 normalize = audioCfg.volumeNormalization,
+                reverb = audioCfg.reverbEnabled,
             )
         }
     }
@@ -54,6 +59,7 @@ class OrbiTuneAudioEffects(
         savedBass: Int,
         savedBands: List<Short>,
         normalize: Boolean,
+        reverb: Boolean,
     ) {
         runCatching {
             val eq = Equalizer(0, sessionId).apply { enabled = savedEnabled }
@@ -71,10 +77,17 @@ class OrbiTuneAudioEffects(
                     enabled = normalize
                 }
             }.getOrNull()
+            val rv = runCatching {
+                PresetReverb(0, sessionId).apply {
+                    preset = PresetReverb.PRESET_LARGEHALL
+                    enabled = reverb
+                }
+            }.getOrNull()
 
             equalizer = eq
             bassBoost = bb
             loudnessEnhancer = le
+            presetReverb = rv
 
             val range = eq.bandLevelRange
             val minMb = range.getOrNull(0) ?: -1500
@@ -106,6 +119,24 @@ class OrbiTuneAudioEffects(
             runCatching {
                 le?.setTargetGain(if (enabled) 280 else 0)
                 le?.enabled = enabled
+            }
+        }
+    }
+
+    fun setReverbEnabled(enabled: Boolean) {
+        reverbEnabled = enabled
+        val rv = presetReverb
+        if (rv == null && currentSessionId > 0 && enabled) {
+            presetReverb = runCatching {
+                PresetReverb(0, currentSessionId).apply {
+                    preset = PresetReverb.PRESET_LARGEHALL
+                    this.enabled = true
+                }
+            }.getOrNull()
+        } else {
+            runCatching {
+                rv?.preset = PresetReverb.PRESET_LARGEHALL
+                rv?.enabled = enabled
             }
         }
     }
@@ -218,9 +249,11 @@ class OrbiTuneAudioEffects(
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
         runCatching { loudnessEnhancer?.release() }
+        runCatching { presetReverb?.release() }
         equalizer = null
         bassBoost = null
         loudnessEnhancer = null
+        presetReverb = null
         currentSessionId = 0
     }
 }
