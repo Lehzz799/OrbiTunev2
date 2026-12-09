@@ -13,12 +13,12 @@ import app.orbitune.data.backup.BackupManager
 import app.orbitune.data.db.LibraryRepository
 import app.orbitune.data.db.OrbiTuneDatabase
 import app.orbitune.data.local.LocalAudioRepository
-import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.prefs.OrbiTunePreferences
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.AppStrings
 import app.orbitune.i18n.IndonesianStrings
 import app.orbitune.i18n.stringsFor
+import app.orbitune.overlay.IslandConfig
 import app.orbitune.overlay.SystemDynamicIslandController
 import app.orbitune.playback.OrbiTuneAudioEffects
 import app.orbitune.playback.PlaybackManager
@@ -110,10 +110,10 @@ class OrbiTuneApp : Application() {
             audioEffects = audioEffects,
         )
 
-        val islandConfigState = prefs.dynamicIslandConfig.stateIn(
+        val islandConfigState = prefs.islandConfig.stateIn(
             scope = appScope,
             started = SharingStarted.Eagerly,
-            initialValue = DynamicIslandConfig(),
+            initialValue = IslandConfig(),
         )
         systemDynamicIslandController = SystemDynamicIslandController(
             context = this,
@@ -121,6 +121,7 @@ class OrbiTuneApp : Application() {
             configFlow = islandConfigState,
             foregroundFlow = isAppInForeground,
             stringsFlow = currentStrings,
+            onSaveConfig = { updated -> prefs.updateIslandConfig(updated) },
         )
         systemDynamicIslandController.startObserving()
 

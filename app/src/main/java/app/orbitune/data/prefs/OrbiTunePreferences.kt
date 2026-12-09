@@ -23,8 +23,11 @@ import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.SeekBarStyle
 import app.orbitune.data.model.UserAccountState
 import app.orbitune.i18n.AppLanguage
+import app.orbitune.overlay.IslandConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "orbitune_prefs")
 
@@ -69,6 +72,12 @@ class OrbiTunePreferences(private val context: Context) {
         val NP_LYRICS_SYNC_OFFSET_MS = longPreferencesKey("np_lyrics_sync_offset_ms")
         val NP_LOCK_SCREEN_LYRICS = booleanPreferencesKey("np_lock_screen_lyrics")
         val NP_COVER_STYLE = stringPreferencesKey("np_cover_style")
+        val DI_AUVALYS_CONFIG_JSON = stringPreferencesKey("di_auvalys_config_json")
+    }
+
+    private val islandJson = Json {
+        encodeDefaults = true
+        ignoreUnknownKeys = true
     }
 
     val onboardingCompleted: Flow<Boolean> =
@@ -145,6 +154,15 @@ class OrbiTunePreferences(private val context: Context) {
                 showVinylDisc = prefs[Keys.DI_VINYL] ?: true,
                 showSpectrum = prefs[Keys.DI_SPECTRUM] ?: true,
             )
+        }
+
+    val islandConfig: Flow<IslandConfig> =
+        context.dataStore.data.map { prefs ->
+            val raw = prefs[Keys.DI_AUVALYS_CONFIG_JSON]
+            val parsed = raw?.let {
+                runCatching { islandJson.decodeFromString<IslandConfig>(it).restoreNaNs() }.getOrNull()
+            }
+            parsed ?: IslandConfig(enabled = prefs[Keys.DI_ENABLED] ?: true)
         }
 
     val eqSavedSettings: Flow<Triple<Boolean, Int, List<Short>>> =
@@ -262,6 +280,32 @@ class OrbiTunePreferences(private val context: Context) {
             it[Keys.DI_MINI_LYRICS] = config.showMiniLyrics
             it[Keys.DI_VINYL] = config.showVinylDisc
             it[Keys.DI_SPECTRUM] = config.showSpectrum
+        }
+    }
+
+    suspend fun updateIslandConfig(config: IslandConfig) {
+        val clean = config.restoreNaNs()
+        context.dataStore.edit {
+            it[Keys.DI_ENABLED] = clean.enabled
+            it[Keys.DI_AUVALYS_CONFIG_JSON] = islandJson.encodeToString(clean.sanitizeForJson())
+        }
+    }
+
+    suspend fun updateIslandConfig(transform: (IslandConfig) -> IslandConfig) {
+        context.dataStore.edit { prefs ->
+            val raw = prefs[Keys.DI_AUVALYS_CONFIG_JSON]
+            val current = raw?.let {
+                runCatching { islandJson.decodeFromString<IslandConfig>(it).restoreNaNs() }.getOrNull()
+            } ?: IslandConfig(enabled = prefs[Keys.DI_ENABLED] ?: true)
+            val updated = transform(current).restoreNaNs()
+            prefs[Keys.DI_ENABLED] = updated.enabled
+            prefs[Keys.DI_AUVALYS_CONFIG_JSON] = islandJson.encodeToString(updated.sanitizeForJson())
+        }
+    }
+
+    suspend fun resetIslandConfig(keepEnabled: Boolean = true) {
+        updateIslandConfig { cur ->
+            IslandConfig(enabled = if (keepEnabled) cur.enabled else true)
         }
     }
 

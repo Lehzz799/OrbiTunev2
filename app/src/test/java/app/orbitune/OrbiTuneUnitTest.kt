@@ -16,6 +16,10 @@ import app.orbitune.data.model.Track
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.formatLocalized
 import app.orbitune.i18n.stringsFor
+import app.orbitune.overlay.IslandConfig
+import app.orbitune.overlay.IslandPreset
+import app.orbitune.overlay.IslandStyle
+import app.orbitune.overlay.Spring
 import app.orbitune.ui.components.formatDuration
 import app.orbitune.ui.components.formatMillis
 import com.lehzz.lyrics.LyricsEngine
@@ -209,6 +213,35 @@ class OrbiTuneUnitTest {
             assertTrue(formatLocalized(s.hoursMinutesFmt, 2, 15).contains("2"))
         }
         assertEquals(AppLanguage.INDONESIAN, AppLanguage.fromCode("unknown-xx"))
+    }
+
+    @Test
+    fun auvalysIslandConfig_serializationPresetsAndGeometry_areValid() {
+        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        val base = IslandConfig(
+            enabled = true,
+            style = IslandStyle.LIQUID,
+            pillWidth = 210f,
+            pillHeight = 40f,
+            landX = Float.NaN,
+            landDistance = Float.NaN,
+        )
+        val encoded = json.encodeToString(base.sanitizeForJson())
+        val decoded = json.decodeFromString<IslandConfig>(encoded).restoreNaNs()
+        assertEquals(base.style, decoded.style)
+        assertTrue(decoded.landX.isNaN())
+        assertTrue(decoded.landDistance.isNaN())
+
+        val liquidPreset = IslandPreset.LIQUID.applyTo(IslandConfig())
+        assertEquals(IslandStyle.LIQUID, liquidPreset.style)
+        val neonPreset = IslandPreset.NEON.applyTo(IslandConfig())
+        assertEquals(IslandStyle.CUSTOM, neonPreset.style)
+
+        val spring = Spring.morph()
+        spring.snap(0f, now = 100L)
+        spring.animateTo(1f, now = 100L)
+        assertTrue(spring.value(now = 250L) > 0f)
+        assertTrue(spring.value(now = 2500L) > 0.99f)
     }
 }
 

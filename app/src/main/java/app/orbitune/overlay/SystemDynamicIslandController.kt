@@ -1,113 +1,202 @@
 package app.orbitune.overlay
 
-import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Outline
-import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.ClipDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
-import android.transition.ChangeBounds
-import android.transition.Fade
-import android.transition.TransitionManager
-import android.transition.TransitionSet
-import android.view.Gravity
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.Choreographer
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewOutlineProvider
+import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
-import android.widget.FrameLayout
-import android.widget.ImageButton
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.TextView
-import androidx.core.graphics.ColorUtils
+import androidx.core.content.ContextCompat
 import app.orbitune.MainActivity
 import app.orbitune.R
-import app.orbitune.data.model.DynamicIslandConfig
-import app.orbitune.data.model.DynamicIslandStyle
 import app.orbitune.data.model.LyricLineUi
 import app.orbitune.data.model.LyricsState
 import app.orbitune.i18n.AppStrings
 import app.orbitune.i18n.IndonesianStrings
 import app.orbitune.playback.PlaybackManager
 import app.orbitune.playback.PlayerUiState
-import app.orbitune.ui.components.formatMillis
-import app.orbitune.ui.components.formatRemainingMillis
 import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 fun canDrawSystemOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
 /**
- * Renders the Dynamic Island floating capsule OUTSIDE the OrbiTune app via Android WindowManager
- * whenever the user switches to other apps while music is playing.
- *
- * Visual layout follows the minimalist iOS Dynamic Island design:
- * - Collapsed pill: rounded-square artwork on left + crisp spectrum bars on right
- * - Expanded card: artwork + title/artist + spectrum header, timestamped capsule seekbar,
- *   centered transport controls + bottom-right Lyrics toggle button
- * - Lyrics mode (when user taps Lyrics icon): hides timestamps and reveals 1-line synced lyrics
- *   with progressive white/muted-gray highlighting above the seekbar.
+ * Full OrbiTune system Dynamic Island overlay controller powered by closed-form physics,
+ * dual-window frame handover (pill <-> card), LiquidGlass refraction, cutout avoidance,
+ * interactive seekbar scrubbing, and 5-line spring-scrolled synced lyrics.
  */
 class SystemDynamicIslandController(
     private val context: Context,
     private val playbackManager: PlaybackManager,
-    private val configFlow: StateFlow<DynamicIslandConfig>,
+    private val configFlow: StateFlow<IslandConfig>,
     private val foregroundFlow: StateFlow<Boolean>,
     private val stringsFlow: StateFlow<AppStrings>,
+    private val onSaveConfig: (suspend (IslandConfig) -> Unit)? = null,
 ) {
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, _ ->
-            removeOverlay()
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t ->
+            Log.w(TAG, "island coroutine failed", t)
+            removeAll()
         },
     )
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-    private val imageLoader = ImageLoader(context)
+    private val wm = app.getSystemService(WindowManager::class.java)
+    private val imageLoader = ImageLoader(app)
 
-    private var rootView: IslandOverlayView? = null
-    private var layoutParams: WindowManager.LayoutParams? = null
-    private var spectrumJob: Job? = null
-    private var imageJob: Job? = null
-    private var lastLoadedArtworkUrl: String? = null
-    private var cachedBitmap: Bitmap? = null
-    private var isExpanded = false
-    private var showLyricsInIsland = false
+    private var started = false
+    private var config = IslandConfig()
+    private var geo: IslandGeometry? = null
+    private val frame = IslandFrame()
+    private var renderer: IslandRenderer? = null
+
+    private var pill: IslandWindowView? = null
+    private var pillParams: WindowManager.LayoutParams? = null
+    private var card: IslandWindowView? = null
+    private var cardParams: WindowManager.LayoutParams? = null
+
+    private var pillHidden = false
+    private var hiding = false
+    private var cardWanted = false
+    private var pendingLayout = false
+    private var handingBack = false
+
+    private val appear = Spring.appear()
+    private val hide = Tween(320, easeIn = true)
+    private val morph = Spring.morph()
+    private val page = Spring.page()
+    private val pageSlide = Spring.page()
+    private val press = Spring.press()
+    private var sheenStart = 0L
 
     private var latestPlayer = PlayerUiState()
     private var latestLyrics = LyricsState()
-    private var latestConfig = DynamicIslandConfig()
+    private var latestInForeground = true
     private var latestStrings: AppStrings = IndonesianStrings
 
+    private var dismissedFor: String? = null
+    private var currentTrackId: String? = null
+    private var lastLoadedArtworkUrl: String? = null
+    private var reportedPosMs = 0L
+    private var reportedPosAt = 0L
+
+    // Screen measurements
+    private var screenW = 0
+    private var screenH = 0
+    private var statusBar = 0
+    private var landscape = false
+    private var density = app.resources.displayMetrics.density
+    private var holeX = Float.NaN
+    private var holeRect: RectF? = null
+
+    // Colours
+    private var palette: CoverPalette? = null
+    private var colorsFrom: IslandColors? = null
+    private var colorsTo: IslandColors? = null
+    private var colorsStart = 0L
+
+    // Lyrics & artwork jobs
+    private var shownLine = -1
+    private var coverJob: Job? = null
+    private var liquidJob: Job? = null
+
+    // Timers & frame loop
+    private val hideRunnable = Runnable { hideIsland(animated = true) }
+    private val autoClose = Runnable { closeCard() }
+    private var lastFrameAt = 0L
+    private var looping = false
+    private var delayed = false
+    private var powerSave = false
+
+    // Status texts
+    private var textLoading = ""
+    private var textUnsynced = ""
+    private var textNone = ""
+
+    // Liquid glass fade
+    private var liquidSince = 0L
+    private var liquidFadeMs = 240L
+    private var liquidLight: Boolean? = null
+
+    // Touch state
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var longPressed = false
+    private var dragging = false
+    private var dragStartX = 0
+    private var dragStartY = 0
+    private var dragCenter: Float? = null
+    private var dragTop: Float? = null
+    private var pressedButton = -1
+    private var scrubbing = false
+    private val longPress = Runnable { safe { onLongPress() } }
+
+    init {
+        activeInstance = this
+    }
+
     fun startObserving() {
+        if (started) return
+        started = true
+        density = app.resources.displayMetrics.density
+        renderer = IslandRenderer(density)
+        readTexts()
+        measureScreen()
+        watchPowerSave()
+
+        app.registerComponentCallbacks(object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                safe {
+                    readTexts()
+                    measureScreen()
+                    relayout()
+                    recolor(resetFade = false)
+                    if (config.style == IslandStyle.LIQUID) prepareLiquid()
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {}
+        })
+
         scope.launch {
             combine(
                 playbackManager.playerState,
@@ -115,853 +204,1075 @@ class SystemDynamicIslandController(
                 configFlow,
                 foregroundFlow,
                 stringsFlow,
-            ) { player, lyrics, config, inForeground, strings ->
-                OverlaySnapshot(player, lyrics, config, inForeground, strings)
+            ) { player, lyrics, cfg, inForeground, strings ->
+                OverlaySnapshot(player, lyrics, cfg, inForeground, strings)
             }.collectLatest { snap ->
-                latestPlayer = snap.player
-                latestLyrics = snap.lyrics
-                latestConfig = snap.config
-                latestStrings = snap.strings
-
-                if (!snap.config.showMiniLyrics) {
-                    showLyricsInIsland = false
-                }
-
-                val canOverlay = Settings.canDrawOverlays(context)
-                val shouldShow = !snap.inForeground &&
-                    snap.config.enabled &&
-                    canOverlay &&
-                    snap.player.currentTrack != null
-
-                if (shouldShow) {
-                    ensureAttached()
-                    updateOverlayUi()
-                } else {
-                    removeOverlay()
-                }
+                safe { onSnapshot(snap) }
             }
         }
     }
 
-    private fun ensureAttached() {
-        val wm = windowManager ?: return
-        if (rootView != null) return
+    private fun onSnapshot(snap: OverlaySnapshot) {
+        val oldStyle = config.style
+        val oldLiquidDeps = Triple(config.style, config.coverBlur, config.shine) to
+            Pair(config.pillWidth, config.pillHeight)
+        val cfgChanged = config != snap.config
+        config = snap.config
+        latestPlayer = snap.player
+        latestLyrics = snap.lyrics
+        latestStrings = snap.strings
 
-        val statusBarHeight = runCatching {
-            val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-            if (resId > 0) context.resources.getDimensionPixelSize(resId) else dp(28)
-        }.getOrDefault(dp(28))
+        val wasForeground = latestInForeground
+        latestInForeground = snap.inForeground
 
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        readTexts()
+
+        val track = snap.player.currentTrack
+        val id = track?.id
+        if (id != currentTrackId) {
+            currentTrackId = id
+            if (dismissedFor != null && dismissedFor != id) dismissedFor = null
+            frame.titleUntil = SystemClock.uptimeMillis() + 3_000L
+            frame.marqueeFrom = SystemClock.uptimeMillis()
+            shownLine = -1
+            loadCover(track?.thumbnailUrl)
+        } else if (track?.thumbnailUrl != lastLoadedArtworkUrl) {
+            loadCover(track?.thumbnailUrl)
+        }
+
+        val title = track?.title.orEmpty()
+        val artist = track?.artist.orEmpty()
+        if (title != frame.title || artist != frame.artist) {
+            frame.title = title
+            frame.artist = artist
+            frame.titleArtist = if (artist.isEmpty()) title else "$title - $artist"
+        }
+        frame.hasNext = playbackManager.hasNextTrack()
+
+        val playing = snap.player.isPlaying
+        if (playing != frame.playing) {
+            frame.playing = playing
+            frame.marqueeFrom = SystemClock.uptimeMillis()
+            SpinClock.setPlaying(playing)
+        }
+
+        if (!scrubbing) {
+            reportedPosMs = snap.player.positionMs.coerceAtLeast(0L)
+            reportedPosAt = SystemClock.uptimeMillis()
+            frame.positionMs = reportedPosMs
+            frame.durationMs = snap.player.durationMs.coerceAtLeast(0L)
+        }
+
+        if (cfgChanged) {
+            recolor(resetFade = oldStyle != config.style)
+            relayout()
+            val newLiquidDeps = Triple(config.style, config.coverBlur, config.shine) to
+                Pair(config.pillWidth, config.pillHeight)
+            if (config.style == IslandStyle.LIQUID && newLiquidDeps != oldLiquidDeps) {
+                prepareLiquid()
+            }
+        }
+
+        if (snap.inForeground) {
+            main.removeCallbacks(hideRunnable)
+            removeAll()
+            return
+        }
+
+        if (!wasForeground && !snap.inForeground) {
+            main.postDelayed({ safe { evaluate() } }, 300)
+        } else {
+            evaluate()
+        }
+        kick()
+    }
+
+    private fun readTexts() {
+        textLoading = runCatching { app.getString(R.string.island_lyrics_loading) }
+            .getOrDefault(latestStrings.loading)
+        textUnsynced = runCatching { app.getString(R.string.island_lyrics_unsynced) }
+            .getOrDefault(latestStrings.lyricsUnavailable)
+        textNone = runCatching { app.getString(R.string.island_lyrics_none) }
+            .getOrDefault(latestStrings.lyricsUnavailable)
+    }
+
+    private fun watchPowerSave() {
+        val pm = app.getSystemService(PowerManager::class.java)
+        powerSave = pm?.isPowerSaveMode == true
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                powerSave = pm?.isPowerSaveMode == true
+                safe { kick() }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                app,
+                receiver,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+    }
+
+    private inline fun safe(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "island failed", e)
+        }
+    }
+
+    // ---- visibility evaluation -------------------------------------------------------------------
+
+    private fun evaluate() {
+        val track = latestPlayer.currentTrack
+        val want = config.enabled &&
+            !latestInForeground &&
+            track != null &&
+            dismissedFor != track.id &&
+            canDrawSystemOverlays(app)
+
+        if (!want) {
+            main.removeCallbacks(hideRunnable)
+            if (pill != null) hideIsland(animated = !latestInForeground)
+            return
+        }
+
+        val activePlay = latestPlayer.isPlaying || latestPlayer.isBuffering
+        when {
+            activePlay -> {
+                main.removeCallbacks(hideRunnable)
+                if (pill == null || hiding) showIsland()
+            }
+            else -> {
+                // Keep visible during quick pause or while card is open
+                if (pill != null && !cardWanted) reschedule(1_500L)
+            }
+        }
+    }
+
+    private fun reschedule(ms: Long) {
+        main.removeCallbacks(hideRunnable)
+        main.postDelayed(hideRunnable, ms)
+    }
+
+    // ---- windows & geometry ----------------------------------------------------------------------
+
+    private fun measureScreen() {
+        val w = wm ?: return
+        if (Build.VERSION.SDK_INT >= 30) {
+            val m = w.currentWindowMetrics
+            screenW = m.bounds.width()
+            screenH = m.bounds.height()
+            statusBar = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+            val cut = m.windowInsets.displayCutout
+            holeRect = cut?.boundingRects
+                ?.filter { it.top <= statusBar && it.width() <= screenW / 2 }
+                ?.minByOrNull { it.top }
+                ?.let { RectF(it) }
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            w.defaultDisplay.getRealMetrics(dm)
+            screenW = dm.widthPixels
+            screenH = dm.heightPixels
+            @SuppressLint("DiscouragedApi", "InternalInsetResource")
+            val id = app.resources.getIdentifier("status_bar_height", "dimen", "android")
+            statusBar = if (id > 0) app.resources.getDimensionPixelSize(id) else (24 * density).toInt()
+        }
+        landscape = screenW > screenH
+        holeX = holeRect?.centerX() ?: Float.NaN
+    }
+
+    private fun buildGeo(): IslandGeometry =
+        IslandGeometry(config, density, screenW, screenH, statusBar, landscape, dragCenter, dragTop)
+
+    private fun paramsFor(r: RectF, isCard: Boolean): WindowManager.LayoutParams {
+        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        if (isCard) flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        return WindowManager.LayoutParams(
+            r.width().toInt() + 1,
+            r.height().toInt() + 1,
+            type,
+            flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = 0
-            y = statusBarHeight + dp(6)
-        }
-
-        val view = IslandOverlayView(
-            context = context,
-            onToggleExpand = {
-                isExpanded = !isExpanded
-                if (!isExpanded) {
-                    showLyricsInIsland = false
-                }
-                updateOverlayUi()
-            },
-            onToggleLyrics = {
-                if (latestConfig.showMiniLyrics) {
-                    showLyricsInIsland = !showLyricsInIsland
-                    updateOverlayUi()
-                }
-            },
-            onOpenApp = {
-                isExpanded = false
-                showLyricsInIsland = false
-                removeOverlay()
-                val intent = Intent(context, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
-                runCatching { context.startActivity(intent) }
-            },
-            onTogglePlayPause = { playbackManager.togglePlayPause() },
-            onSkipPrev = { playbackManager.skipPrevious() },
-            onSkipNext = { playbackManager.skipNext() },
-            onSeekTo = { playbackManager.seekTo(it) },
-            onDragBy = { dx, dy ->
-                val curLp = layoutParams ?: return@IslandOverlayView
-                curLp.x += dx
-                curLp.y = (curLp.y + dy).coerceAtLeast(dp(8))
-                rootView?.let { v ->
-                    runCatching { wm.updateViewLayout(v, curLp) }
-                }
-            },
-        )
-
-        runCatching {
-            wm.addView(view, lp)
-            rootView = view
-            layoutParams = lp
-            startSpectrumCollection()
-        }.onFailure {
-            rootView = null
-            layoutParams = null
-        }
-    }
-
-    private fun startSpectrumCollection() {
-        spectrumJob?.cancel()
-        spectrumJob = scope.launch {
-            playbackManager.spectrumProcessor.spectrumFlow.collectLatest { bands ->
-                rootView?.updateSpectrum(bands)
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            x = r.left.toInt()
+            y = r.top.toInt()
+            windowAnimations = 0
+            title = if (isCard) "OrbiTune island card" else "OrbiTune island"
+            if (Build.VERSION.SDK_INT >= 30) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
     }
 
-    private fun removeOverlay() {
-        spectrumJob?.cancel()
-        spectrumJob = null
-        isExpanded = false
-        showLyricsInIsland = false
-        val v = rootView ?: return
-        v.stopVinylSpin()
-        runCatching { windowManager?.removeViewImmediate(v) }
-        rootView = null
-        layoutParams = null
+    private fun showIsland() {
+        val w = wm ?: return
+        if (screenW == 0 || screenH == 0) measureScreen()
+        geo = buildGeo()
+        val g = geo ?: return
+        if (hiding) {
+            setTouchable(pill, pillParams, true)
+            appear.snap(hide.value())
+        }
+        hiding = false
+        if (pill == null) {
+            val v = IslandWindowView(app, this, isCard = false)
+            val lp = paramsFor(g.pillWindow, isCard = false)
+            try {
+                w.addView(v, lp)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "pill window refused", e)
+                return
+            }
+            pill = v
+            pillParams = lp
+            pillHidden = false
+            appear.snap(0f)
+            if (Build.VERSION.SDK_INT in 28..29) {
+                v.post { safe { readCutout(v) } }
+            }
+        }
+        appear.animateTo(1f)
+        kick()
     }
 
-    private fun updateOverlayUi() {
-        val view = rootView ?: return
-        val track = latestPlayer.currentTrack ?: return
-        if (track.thumbnailUrl != lastLoadedArtworkUrl) {
-            lastLoadedArtworkUrl = track.thumbnailUrl
-            cachedBitmap = null
-            imageJob?.cancel()
-            if (track.thumbnailUrl.isNotBlank()) {
-                imageJob = scope.launch(Dispatchers.IO) {
-                    val bmp = runCatching {
-                        val req = ImageRequest.Builder(context)
-                            .data(track.thumbnailUrl)
-                            .size(160, 160)
-                            .allowHardware(false)
-                            .build()
-                        val res = imageLoader.execute(req) as? SuccessResult
-                        (res?.drawable as? BitmapDrawable)?.bitmap
-                    }.getOrNull()
-                    if (bmp != null && track.thumbnailUrl == lastLoadedArtworkUrl) {
-                        scope.launch(Dispatchers.Main.immediate) {
-                            cachedBitmap = bmp
-                            rootView?.setArtworkBitmap(bmp)
-                        }
+    @SuppressLint("NewApi")
+    private fun readCutout(v: View) {
+        val cut = v.rootWindowInsets?.displayCutout ?: return
+        holeRect = cut.boundingRects
+            .filter { it.width() <= screenW / 2 && it.top < screenH / 4 }
+            .minByOrNull { it.top }
+            ?.let { RectF(it) }
+        holeX = holeRect?.centerX() ?: Float.NaN
+    }
+
+    private fun hideIsland(animated: Boolean) {
+        if (pill == null) return
+        if (!animated) {
+            removeAll()
+            return
+        }
+        if (cardWanted || card != null) {
+            closeCard()
+            reschedule(700L)
+            return
+        }
+        if (hiding) return
+        hiding = true
+        setTouchable(pill, pillParams, false)
+        hide.run(appear.value(), 0f)
+        kick()
+    }
+
+    private fun removeAll() {
+        main.removeCallbacks(hideRunnable)
+        main.removeCallbacks(autoClose)
+        val w = wm
+        card?.let { v -> runCatching { w?.removeViewImmediate(v) } }
+        pill?.let { v -> runCatching { w?.removeViewImmediate(v) } }
+        card = null
+        pill = null
+        handingBack = false
+        cardWanted = false
+        hiding = false
+        pillHidden = false
+        morph.snap(0f)
+        frame.morph = 0f
+        frame.lyricPage = 0f
+        dragCenter = null
+        dragTop = null
+    }
+
+    private fun relayout() {
+        if (pill == null) return
+        val now = SystemClock.uptimeMillis()
+        if (morph.running(now) || appear.running(now) || hiding || card != null) {
+            pendingLayout = true
+            return
+        }
+        pendingLayout = false
+        geo = buildGeo()
+        val g = geo ?: return
+        val w = wm ?: return
+        pillParams?.let { lp ->
+            val r = g.pillWindow
+            lp.x = r.left.toInt()
+            lp.y = r.top.toInt()
+            lp.width = r.width().toInt() + 1
+            lp.height = r.height().toInt() + 1
+            runCatching { w.updateViewLayout(pill, lp) }
+        }
+        pill?.invalidate()
+    }
+
+    // ---- card open / close handover --------------------------------------------------------------
+
+    fun openCard() {
+        val w = wm ?: return
+        if (pill == null || hiding || card != null) return
+        geo = buildGeo()
+        val g = geo ?: return
+        val v = IslandWindowView(app, this, isCard = true)
+        val lp = paramsFor(g.cardWindow, isCard = true)
+        morph.snap(0f)
+        frame.morph = 0f
+        frame.lyricPage = 0f
+        try {
+            w.addView(v, lp)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "card window refused", e)
+            return
+        }
+        card = v
+        cardParams = lp
+        cardWanted = true
+        afterFrameDrawn(v) {
+            if (card !== v) return@afterFrameDrawn
+            pillHidden = true
+            pill?.invalidate()
+            morph.animateTo(1f)
+            sheenStart = SystemClock.uptimeMillis() + 140L
+            restartAutoClose(0)
+            kick()
+        }
+        haptic(pill, HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    private fun setTouchable(v: View?, lp: WindowManager.LayoutParams?, on: Boolean) {
+        if (v == null || lp == null) return
+        val flags = if (on) {
+            lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        if (flags == lp.flags) return
+        lp.flags = flags
+        runCatching { wm?.updateViewLayout(v, lp) }
+    }
+
+    fun closeCard() {
+        if (card == null) return
+        main.removeCallbacks(autoClose)
+        setTouchable(card, cardParams, false)
+        cardWanted = false
+        morph.animateTo(0f)
+        frame.scrub = null
+        kick()
+    }
+
+    private fun finishClose() {
+        val c = card ?: return
+        if (handingBack) return
+        handingBack = true
+        val p = pill
+        pillHidden = false
+        page.snap(0f)
+        frame.lyricPage = 0f
+        if (p == null) {
+            runCatching { wm?.removeViewImmediate(c) }
+            card = null
+            handingBack = false
+            return
+        }
+        p.invalidate()
+        afterFrameDrawn(p) {
+            handingBack = false
+            runCatching { wm?.removeViewImmediate(c) }
+            if (card === c) card = null
+            if (pendingLayout) relayout()
+            evaluate()
+        }
+    }
+
+    private fun afterFrameDrawn(v: View, block: () -> Unit) {
+        var done = false
+        val run = {
+            if (!done) {
+                done = true
+                Choreographer.getInstance().postFrameCallback { safe { block() } }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            v.viewTreeObserver.registerFrameCommitCallback { run() }
+        } else {
+            v.postOnAnimation { v.postOnAnimation { run() } }
+        }
+        v.invalidate()
+        main.postDelayed({ run() }, 250L)
+    }
+
+    private fun restartAutoClose(extraSeconds: Int) {
+        main.removeCallbacks(autoClose)
+        if (card == null || frame.scrub != null) return
+        main.postDelayed(
+            autoClose,
+            ((config.autoClose.coerceIn(2f, 15f) + extraSeconds) * 1000).toLong(),
+        )
+    }
+
+    // ---- frame loop ------------------------------------------------------------------------------
+
+    private val frameCallback = Choreographer.FrameCallback { safe { onFrame() } }
+
+    private val postFrame = Runnable {
+        delayed = false
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun kick() {
+        if (delayed) {
+            main.removeCallbacks(postFrame)
+            delayed = false
+            looping = false
+        }
+        if (looping) return
+        looping = true
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun frameIn(ms: Long) {
+        looping = true
+        delayed = true
+        main.postDelayed(postFrame, ms)
+    }
+
+    private fun lite(): Boolean = landscape || powerSave
+
+    private fun onFrame() {
+        looping = false
+        if (pill == null && card == null) return
+        val now = SystemClock.uptimeMillis()
+        val isLite = lite()
+        frame.lite = isLite
+        frame.now = now
+        frame.spinDeg = SpinClock.angle(now)
+        frame.holeX = holeX
+        frame.appear = if (hiding) hide.value(now) else appear.value(now)
+        frame.morph = morph.value(now).coerceIn(0f, 1.02f)
+        frame.lyricPage = page.value(now).coerceIn(0f, 1f)
+        frame.pressScale = press.value(now)
+        frame.sheen = if (card != null && now >= sheenStart && now - sheenStart <= 1100) {
+            (now - sheenStart) / 1100f
+        } else {
+            -1f
+        }
+
+        val eqTarget = if (frame.playing) 1f else 0f
+        val dt = if (lastFrameAt == 0L) 16f else (now - lastFrameAt).coerceIn(0, 100).toFloat()
+        lastFrameAt = now
+        frame.eqLevel = if (frame.eqLevel < eqTarget) {
+            (frame.eqLevel + dt / 450f).coerceAtMost(1f)
+        } else {
+            (frame.eqLevel - dt / 450f).coerceAtLeast(0f)
+        }
+        frame.colors = currentColors(now)
+        frame.liquidMix = if (frame.liquidPill == null) {
+            1f
+        } else {
+            ((now - liquidSince).toFloat() / liquidFadeMs).coerceIn(0f, 1f)
+        }
+        if (frame.liquidMix >= 1f && frame.liquidOldPill != null) {
+            frame.liquidOldPill = null
+            frame.liquidOldCard = null
+        }
+
+        if (!scrubbing) {
+            val dur = latestPlayer.durationMs.coerceAtLeast(0L)
+            val basePos = reportedPosMs
+            val interpolated = if (latestPlayer.isPlaying && !latestPlayer.isBuffering && reportedPosAt > 0L) {
+                val delta = (now - reportedPosAt).coerceIn(0L, 400L)
+                if (dur > 0L) (basePos + delta).coerceIn(0L, dur) else basePos + delta
+            } else {
+                basePos
+            }
+            frame.positionMs = interpolated
+            frame.durationMs = dur
+        }
+
+        updateLyric()
+
+        if (hiding && hide.done(now)) {
+            hiding = false
+            main.postDelayed({ safe { if (!appear.running() && frame.appear <= 0.01f) removeAll() } }, 80L)
+            frame.appear = 0f
+        }
+        if (card != null && !cardWanted && !morph.running(now) && frame.morph <= 0.001f) finishClose()
+        if (pendingLayout && card == null && !appear.running(now) && !hiding) relayout()
+
+        pill?.invalidate()
+        card?.invalidate()
+
+        val moving = appear.running(now) || hiding || morph.running(now) || page.running(now) ||
+            press.running(now) || frame.sheen >= 0f || frame.eqLevel != eqTarget ||
+            (colorsTo != null && now - colorsStart < 450L) || frame.scrub != null ||
+            now - frame.lyricSince < 160L || frame.liquidMix < 1f || pageSlide.running(now)
+        val playingVisuals = frame.playing && (
+            needsLyricLine() || config.content == PillContent.COVER_TITLE || hasEq() ||
+                (config.spin && config.shape == CoverShape.CIRCLE) || card != null
+            )
+
+        if (moving) {
+            kick()
+        } else if (playingVisuals) {
+            val fine = needsLyricLine() || config.content == PillContent.COVER_TITLE || card != null
+            when {
+                isLite -> frameIn(if (needsLyricLine()) 33L else 50L)
+                fine -> kick()
+                else -> frameIn(33L)
+            }
+        }
+    }
+
+    private fun hasEq(): Boolean = config.content == PillContent.COVER_EQ || config.content == PillContent.EQ
+
+    internal fun drawInto(v: IslandWindowView, canvas: Canvas) {
+        val g = geo ?: return
+        val r = renderer ?: return
+        try {
+            if (v.isCard) {
+                val lp = cardParams ?: return
+                r.draw(canvas, g, frame, lp.x.toFloat(), lp.y.toFloat(), config.opacity / 100f)
+            } else {
+                if (pillHidden) return
+                val lp = pillParams ?: return
+                val saved = frame.morph
+                frame.morph = 0f
+                r.draw(canvas, g, frame, lp.x.toFloat(), lp.y.toFloat(), config.opacity / 100f)
+                frame.morph = saved
+            }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "draw failed", e)
+        }
+    }
+
+    // ---- colours & cover -------------------------------------------------------------------------
+
+    private fun appAccent(): Int = 0xFF5A9DF8.toInt()
+
+    private fun appDark(): Boolean =
+        (app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_NO
+
+    private fun recolor(resetFade: Boolean) {
+        val next = IslandColors.resolve(config, palette, appDark(), appAccent(), liquidLight)
+        if (resetFade || colorsTo == null) {
+            colorsFrom = next
+            colorsTo = null
+            frame.colors = next
+            return
+        }
+        colorsFrom = frame.colors
+        colorsTo = next
+        colorsStart = SystemClock.uptimeMillis()
+        kick()
+    }
+
+    private fun currentColors(now: Long): IslandColors {
+        val to = colorsTo ?: return colorsFrom ?: frame.colors
+        val from = colorsFrom ?: to
+        val t = ((now - colorsStart) / 450f).coerceIn(0f, 1f)
+        if (t >= 1f) {
+            colorsFrom = to
+            colorsTo = null
+        }
+        return IslandColors.lerp(from, to, t)
+    }
+
+    private fun loadCover(url: String?) {
+        lastLoadedArtworkUrl = url
+        coverJob?.cancel()
+        if (url.isNullOrBlank()) {
+            frame.cover = null
+            palette = null
+            recolor(resetFade = false)
+            if (config.style == IslandStyle.LIQUID) prepareLiquid()
+            pill?.invalidate()
+            card?.invalidate()
+            return
+        }
+        coverJob = scope.launch {
+            val bitmap: Bitmap? = try {
+                val req = ImageRequest.Builder(app)
+                    .data(url)
+                    .size(160)
+                    .allowHardware(false)
+                    .build()
+                val res = imageLoader.execute(req) as? SuccessResult
+                (res?.drawable as? BitmapDrawable)?.bitmap
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (url != lastLoadedArtworkUrl) return@launch
+            val pal = bitmap?.let { b ->
+                withContext(Dispatchers.Default) { runCatching { CoverPalette.of(b) }.getOrNull() }
+            }
+            frame.cover = bitmap
+            palette = pal
+            recolor(resetFade = false)
+            if (config.style == IslandStyle.LIQUID) prepareLiquid()
+            pill?.invalidate()
+            card?.invalidate()
+        }
+    }
+
+    private fun prepareLiquid() {
+        liquidJob?.cancel()
+        val cover = frame.cover
+        if (screenW == 0 || screenH == 0) measureScreen()
+        val g = buildGeo()
+        liquidJob = scope.launch {
+            delay(90L)
+            val dark = appDark()
+            val cfg = config
+            val result = withContext(Dispatchers.Default) {
+                runCatching { LiquidGlass.make(cover, g, cfg, dark) }.getOrNull()
+            } ?: return@launch
+            if (result.pill === frame.liquidPill && result.card === frame.liquidCard) return@launch
+            val first = frame.liquidPill == null
+            frame.liquidOldPill = frame.liquidPill
+            frame.liquidOldCard = frame.liquidCard
+            frame.liquidPill = result.pill
+            frame.liquidCard = result.card
+            liquidSince = SystemClock.uptimeMillis()
+            liquidFadeMs = if (first) 240L else 380L
+            liquidLight = result.light
+            kick()
+            recolor(resetFade = false)
+            pill?.invalidate()
+            card?.invalidate()
+        }
+    }
+
+    // ---- synced lyrics ---------------------------------------------------------------------------
+
+    private fun needsLyricLine(): Boolean = config.showLyrics && config.showsLyricLine
+
+    private fun updateLyric() {
+        val ls = latestLyrics
+        val lines = ls.lines
+        val hasSynced = lines.isNotEmpty()
+        val hasPlain = !ls.plainFallback.isNullOrBlank()
+        frame.lyricsAvailable = (hasSynced || hasPlain) && config.showLyrics && config.layout == CardLayout.CARD
+
+        if (!hasSynced || !config.showLyrics) {
+            frame.lyric = null
+            frame.pageStatus = when {
+                ls.isLoading -> textLoading
+                hasPlain -> textUnsynced
+                else -> textNone
+            }
+            for (k in 0 until 5) frame.pageLines[k] = null
+            return
+        }
+
+        frame.pageStatus = null
+        val t = frame.positionMs
+        var i = ls.activeLineIndex.takeIf { it in lines.indices } ?: -1
+        if (i < 0) {
+            // Keep the last sung line briefly up to 3s during short breaks
+            for (idx in lines.indices.reversed()) {
+                if (lines[idx].startMs <= t) {
+                    val endEst = lines.getOrNull(idx + 1)?.startMs ?: (lines[idx].startMs + 4200L)
+                    if (t - endEst < 3_000L) i = idx
+                    break
+                }
+            }
+        }
+
+        val line = if (i >= 0) lines[i] else null
+        val text = line?.text
+        if (text != frame.lyric) {
+            frame.prevLyric = frame.lyric
+            frame.lyricSince = frame.now
+            frame.lyric = text
+        }
+        if (i >= 0 && line != null) {
+            frame.lyricFill = computeFilledChars(line, lines, i, t, ls.activeWordIndex)
+        } else {
+            frame.lyricFill = 0f
+        }
+
+        val anchor = if (i >= 0) i else lines.indexOfLast { it.startMs <= t }.coerceAtLeast(0)
+        if (anchor != shownLine) {
+            if (shownLine >= 0 && anchor >= 0) {
+                frame.pageShift = 1f
+                pageSlide.snap(1f)
+                pageSlide.animateTo(0f)
+            }
+            shownLine = anchor
+        }
+        frame.pageShift = pageSlide.value()
+        for (k in 0 until 5) {
+            val idx = anchor + k - 2
+            frame.pageLines[k] = if (idx in lines.indices) lines[idx].text else null
+        }
+    }
+
+    private fun computeFilledChars(
+        line: LyricLineUi,
+        allLines: List<LyricLineUi>,
+        lineIndex: Int,
+        posMs: Long,
+        activeWordIndex: Int,
+    ): Float {
+        if (line.words.isNotEmpty()) {
+            var chars = 0f
+            line.words.forEachIndexed { wIdx, w ->
+                val len = w.text.length
+                val wEnd = allLines.getOrNull(lineIndex + 1)?.startMs
+                    ?.let { minOf(w.startMs + 800L, it) }
+                    ?: (w.startMs + 600L)
+                val nextWStart = line.words.getOrNull(wIdx + 1)?.startMs ?: wEnd
+                chars += when {
+                    posMs >= nextWStart || wIdx < activeWordIndex -> len.toFloat()
+                    wIdx == activeWordIndex || (posMs >= w.startMs && posMs < nextWStart) -> {
+                        val span = (nextWStart - w.startMs).coerceAtLeast(180L).toFloat()
+                        (((posMs - w.startMs).coerceAtLeast(0L) / span).coerceIn(0.1f, 1f)) * len
+                    }
+                    else -> 0f
+                }
+            }
+            return chars.coerceIn(0f, line.text.length.toFloat())
+        }
+        val nextStart = allLines.getOrNull(lineIndex + 1)?.startMs ?: (line.startMs + 4200L)
+        val spanMs = (nextStart - line.startMs).coerceIn(800L, 9000L)
+        val frac = ((posMs - line.startMs).toFloat() / spanMs.toFloat()).coerceIn(0.06f, 1f)
+        return line.text.length * frac
+    }
+
+    // ---- touch handling --------------------------------------------------------------------------
+
+    private fun slop(): Float = ViewConfiguration.get(app).scaledTouchSlop.toFloat()
+
+    internal fun onTouch(v: IslandWindowView, e: MotionEvent): Boolean {
+        try {
+            return if (v.isCard) cardTouch(v, e) else pillTouch(v, e)
+        } catch (ex: RuntimeException) {
+            Log.w(TAG, "touch failed", ex)
+            return false
+        }
+    }
+
+    private fun pillTouch(v: IslandWindowView, e: MotionEvent): Boolean {
+        if (hiding || pillHidden) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX
+                downY = e.rawY
+                moved = false
+                longPressed = false
+                dragging = false
+                main.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.rawX - downX
+                val dy = e.rawY - downY
+                if (!moved && (abs(dx) > slop() || abs(dy) > slop())) {
+                    moved = true
+                    if (!longPressed) main.removeCallbacks(longPress)
+                    if (longPressed && config.longPress == LongPressAction.DRAG) {
+                        dragging = true
+                        dragStartX = pillParams?.x ?: 0
+                        dragStartY = pillParams?.y ?: 0
                     }
                 }
+                if (dragging) {
+                    val lp = pillParams ?: return true
+                    val g = geo ?: return true
+                    lp.x = (dragStartX + dx).toInt()
+                        .coerceIn(-(g.pillMargin + g.flare).toInt(), max(0, screenW - lp.width + (g.pillMargin + g.flare).toInt()))
+                    lp.y = if (config.attached) 0 else (dragStartY + dy).toInt().coerceIn(0, max(0, screenH - lp.height))
+                    dragCenter = lp.x + g.pillMargin + g.flare + g.pillW / 2f
+                    dragTop = lp.y + g.pillMargin
+                    geo = buildGeo()
+                    runCatching { wm?.updateViewLayout(v, lp) }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                main.removeCallbacks(longPress)
+                val dx = e.rawX - downX
+                val dy = e.rawY - downY
+                when {
+                    dragging -> savePosition()
+                    longPressed -> {}
+                    moved && -dy >= app.resources.displayMetrics.density * 20 && abs(dy) > abs(dx) ->
+                        dismissUntilNextSong()
+                    !moved -> onPillTap(v)
+                }
+                dragging = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                main.removeCallbacks(longPress)
+                if (dragging) savePosition()
+                dragging = false
             }
         }
+        return true
+    }
 
-        view.bind(
-            expanded = isExpanded,
-            lyricsOpen = showLyricsInIsland && latestConfig.showMiniLyrics,
-            player = latestPlayer,
-            lyrics = latestLyrics,
-            config = latestConfig,
-            strings = latestStrings,
-            artworkBitmap = cachedBitmap,
-        )
-        layoutParams?.let { lp ->
-            runCatching { windowManager?.updateViewLayout(view, lp) }
+    private fun onLongPress() {
+        longPressed = true
+        haptic(pill, HapticFeedbackConstants.LONG_PRESS)
+        if (config.longPress == LongPressAction.HIDE) dismissUntilNextSong()
+    }
+
+    private fun onPillTap(v: View) {
+        when (config.tap) {
+            TapAction.EXPAND -> openCard()
+            TapAction.OPEN_APP -> openApp()
+            TapAction.PLAY_PAUSE -> {
+                haptic(v, HapticFeedbackConstants.VIRTUAL_KEY)
+                playbackManager.togglePlayPause()
+            }
         }
     }
 
-    private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
+    private fun dismissUntilNextSong() {
+        dismissedFor = latestPlayer.currentTrack?.id
+        hideIsland(animated = true)
+    }
+
+    private fun savePosition() {
+        val g = geo ?: return
+        val lp = pillParams ?: return
+        val left = lp.x + g.pillMargin + g.flare
+        val free = (screenW - g.pillW).coerceAtLeast(1f)
+        var fraction = ((left - g.dp(config.shift)) / (free / 2f) - 1f).coerceIn(-1f, 1f)
+        if (abs(fraction) < 0.04f) fraction = 0f
+        val distance = ((lp.y + g.pillMargin - statusBar) / density).coerceIn(-60f, 700f).roundToInt().toFloat()
+        val updated = if (landscape) {
+            config.copy(
+                landX = fraction,
+                landDistance = if (!config.attached) distance else config.landDistance,
+            )
+        } else {
+            config.copy(
+                x = fraction,
+                distance = if (!config.attached) distance else config.distance,
+            )
+        }
+        scope.launch {
+            onSaveConfig?.invoke(updated)
+            dragCenter = null
+            dragTop = null
+        }
+    }
+
+    private fun cardTouch(v: IslandWindowView, e: MotionEvent): Boolean {
+        val g = geo ?: return false
+        val r = renderer ?: return false
+        if (!cardWanted) return false
+        val x = e.rawX
+        val y = e.rawY
+        when (e.actionMasked) {
+            MotionEvent.ACTION_OUTSIDE -> {
+                closeCard()
+                return true
+            }
+            MotionEvent.ACTION_DOWN -> {
+                downX = x
+                downY = y
+                moved = false
+                scrubbing = false
+                pressedButton = -1
+                restartAutoClose(0)
+                if (!g.card.contains(x, y)) {
+                    closeCard()
+                    return true
+                }
+                if (frame.lyricPage < 0.5f) {
+                    when {
+                        r.hitProgress.contains(x, y) && frame.durationMs > 0 -> {
+                            scrubbing = true
+                            frame.scrub = ((x - r.hitProgress.left) / r.hitProgress.width()).coerceIn(0f, 1f)
+                            main.removeCallbacks(autoClose)
+                        }
+                        r.hitPrev.contains(x, y) -> pressedButton = 0
+                        r.hitPlay.contains(x, y) -> pressedButton = 1
+                        r.hitNext.contains(x, y) -> pressedButton = 2
+                        r.hitLyrics.contains(x, y) -> pressedButton = 3
+                    }
+                } else if (r.hitLyrics.contains(x, y)) {
+                    pressedButton = 3
+                }
+                if (pressedButton >= 0) {
+                    frame.pressedButton = pressedButton
+                    press.snap(1f)
+                    press.animateTo(0.82f)
+                }
+                kick()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = x - downX
+                val dy = y - downY
+                if (!moved && (abs(dx) > slop() || abs(dy) > slop())) moved = true
+                if (scrubbing) {
+                    frame.scrub = ((x - r.hitProgress.left) / r.hitProgress.width()).coerceIn(0f, 1f)
+                    kick()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                val dx = x - downX
+                val dy = y - downY
+                val button = pressedButton
+                pressedButton = -1
+                if (button >= 0) press.animateTo(1f)
+                when {
+                    scrubbing -> {
+                        frame.scrub?.let { frac ->
+                            val target = (frac * frame.durationMs).toLong()
+                            reportedPosMs = target
+                            reportedPosAt = SystemClock.uptimeMillis()
+                            playbackManager.seekTo(target)
+                        }
+                        frame.scrub = null
+                        scrubbing = false
+                        restartAutoClose(2)
+                    }
+                    moved && -dy > abs(dx) * 1.2f && -dy >= density * 20 -> closeCard()
+                    !moved && button == 0 -> {
+                        haptic(v, HapticFeedbackConstants.VIRTUAL_KEY)
+                        playbackManager.skipPrevious()
+                        restartAutoClose(2)
+                    }
+                    !moved && button == 1 -> {
+                        haptic(v, HapticFeedbackConstants.VIRTUAL_KEY)
+                        playbackManager.togglePlayPause()
+                        restartAutoClose(2)
+                    }
+                    !moved && button == 2 -> {
+                        haptic(v, HapticFeedbackConstants.VIRTUAL_KEY)
+                        playbackManager.skipNext()
+                        restartAutoClose(2)
+                    }
+                    !moved && button == 3 -> {
+                        page.animateTo(if (page.target > 0.5f) 0f else 1f)
+                        restartAutoClose(2)
+                    }
+                    !moved && frame.lyricPage > 0.5f -> {
+                        page.animateTo(0f)
+                        restartAutoClose(2)
+                    }
+                    !moved && r.hitInfo.contains(x, y) -> {
+                        openApp()
+                        closeCard()
+                    }
+                    else -> restartAutoClose(0)
+                }
+                kick()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                frame.scrub = null
+                scrubbing = false
+                pressedButton = -1
+                press.animateTo(1f)
+                restartAutoClose(0)
+            }
+        }
+        return true
+    }
+
+    private fun openApp() {
+        runCatching {
+            val intent = Intent(app, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            app.startActivity(intent)
+        }.onFailure {
+            Log.w(TAG, "could not open OrbiTune", it)
+        }
+    }
+
+    private fun haptic(v: View?, kind: Int) {
+        if (!config.haptics) return
+        v?.performHapticFeedback(kind)
+    }
 
     private data class OverlaySnapshot(
         val player: PlayerUiState,
         val lyrics: LyricsState,
-        val config: DynamicIslandConfig,
+        val config: IslandConfig,
         val inForeground: Boolean,
         val strings: AppStrings,
     )
+
+    companion object {
+        private const val TAG = "OrbiTuneIsland"
+
+        @Volatile
+        private var activeInstance: SystemDynamicIslandController? = null
+
+        fun cameraHole(context: Context): RectF? {
+            activeInstance?.holeRect?.let { return it }
+            val wm = context.getSystemService(WindowManager::class.java) ?: return null
+            if (Build.VERSION.SDK_INT >= 30) {
+                val m = wm.currentWindowMetrics
+                val sw = m.bounds.width()
+                val sb = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+                val cut = m.windowInsets.displayCutout
+                return cut?.boundingRects
+                    ?.filter { it.top <= sb && it.width() <= sw / 2 }
+                    ?.minByOrNull { it.top }
+                    ?.let { RectF(it) }
+            }
+            return null
+        }
+
+        fun screenSize(context: Context): Pair<Int, Int> {
+            activeInstance?.let {
+                if (it.screenW > 0 && it.screenH > 0) return it.screenW to it.screenH
+            }
+            val wm = context.getSystemService(WindowManager::class.java)
+            if (wm != null && Build.VERSION.SDK_INT >= 30) {
+                val b = wm.currentWindowMetrics.bounds
+                return b.width() to b.height()
+            }
+            val dm = context.resources.displayMetrics
+            return dm.widthPixels to dm.heightPixels
+        }
+
+        @SuppressLint("DiscouragedApi", "InternalInsetResource")
+        fun statusBarHeight(context: Context): Int {
+            activeInstance?.let {
+                if (it.statusBar > 0) return it.statusBar
+            }
+            val wm = context.getSystemService(WindowManager::class.java)
+            if (wm != null && Build.VERSION.SDK_INT >= 30) {
+                val sb = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+                if (sb > 0) return sb
+            }
+            val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+            return if (id > 0) context.resources.getDimensionPixelSize(id) else (24f * context.resources.displayMetrics.density).toInt()
+        }
+    }
 }
 
 @SuppressLint("ViewConstructor")
-private class IslandOverlayView(
+internal class IslandWindowView(
     context: Context,
-    private val onToggleExpand: () -> Unit,
-    private val onToggleLyrics: () -> Unit,
-    private val onOpenApp: () -> Unit,
-    private val onTogglePlayPause: () -> Unit,
-    private val onSkipPrev: () -> Unit,
-    private val onSkipNext: () -> Unit,
-    private val onSeekTo: (Long) -> Unit,
-    private val onDragBy: (Int, Int) -> Unit,
-) : FrameLayout(context) {
-
-    private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()
-
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private var downRawX = 0f
-    private var downRawY = 0f
-    private var lastRawX = 0f
-    private var lastRawY = 0f
-    private var dragging = false
-    private var userSeeking = false
-
-    private var lastBoundExpanded: Boolean? = null
-    private var lastBoundLyricsOpen: Boolean? = null
-
-    private val cardContainer: LinearLayout
-    private val collapsedRow: LinearLayout
-    private val collapsedArtwork: IslandArtworkView
-    private val collapsedSpacer: View
-    private val collapsedSpectrum: IslandSpectrumView
-
-    private val expandedCol: LinearLayout
-    private val expandedArtwork: IslandArtworkView
-    private val expandedTitle: TextView
-    private val expandedArtist: TextView
-    private val expandedSpectrum: IslandSpectrumView
-
-    private val expandedLyric: TextView
-    private val progressRow: LinearLayout
-    private val posLabel: TextView
-    private val seekBar: SeekBar
-    private val remLabel: TextView
-    private val lyricSeekContainer: FrameLayout
-
-    private val prevBtn: ImageButton
-    private val playPauseBtn: ImageButton
-    private val nextBtn: ImageButton
-    private val lyricsToggleBtn: ImageButton
-
-    private var currentDurationMs: Long = 1L
-
-    init {
-        cardContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            elevation = dp(12f).toFloat()
-        }
-
-        // --- Collapsed Pill (Ref Image 4: Rounded-square artwork left + spacer + spectrum bars right) ---
-        collapsedRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        collapsedArtwork = IslandArtworkView(context, cornerDp = 9f)
-        collapsedSpacer = View(context)
-        collapsedSpectrum = IslandSpectrumView(context, barCount = 5)
-
-        collapsedRow.addView(
-            collapsedArtwork,
-            LinearLayout.LayoutParams(dp(28f), dp(28f)),
-        )
-        collapsedRow.addView(
-            collapsedSpacer,
-            LinearLayout.LayoutParams(0, dp(1f), 1f),
-        )
-        collapsedRow.addView(
-            collapsedSpectrum,
-            LinearLayout.LayoutParams(dp(28f), dp(16f)),
-        )
-
-        // --- Expanded Card (Ref Images 3 & 5) ---
-        expandedCol = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-
-        val headerRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        expandedArtwork = IslandArtworkView(context, cornerDp = 12f).apply {
-            setOnClickListener { onOpenApp() }
-        }
-        val headerMetaCol = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setOnClickListener { onOpenApp() }
-        }
-        expandedTitle = TextView(context).apply {
-            textSize = 15f
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-        expandedArtist = TextView(context).apply {
-            textSize = 13f
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        headerMetaCol.addView(expandedTitle)
-        headerMetaCol.addView(expandedArtist)
-
-        expandedSpectrum = IslandSpectrumView(context, barCount = 5)
-
-        headerRow.addView(
-            expandedArtwork,
-            LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginEnd = dp(12f) },
-        )
-        headerRow.addView(
-            headerMetaCol,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(10f)
-            },
-        )
-        headerRow.addView(
-            expandedSpectrum,
-            LinearLayout.LayoutParams(dp(30f), dp(20f)),
-        )
-
-        // Lyric Line shown ONLY when user taps bottom-right lyrics icon (Ref Image 5)
-        expandedLyric = TextView(context).apply {
-            textSize = 13.5f
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            visibility = View.GONE
-        }
-
-        // Sleek capsule SeekBar
-        seekBar = SeekBar(context).apply {
-            max = 1000
-            splitTrack = false
-            setPadding(dp(2f), 0, dp(2f), 0)
-            thumb = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setSize(dp(8f), dp(8f))
-                setColor(Color.TRANSPARENT)
-            }
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser) {
-                        val previewPos = (progress / 1000f * currentDurationMs).toLong()
-                        posLabel.text = formatMillis(previewPos)
-                        remLabel.text = formatRemainingMillis(previewPos, currentDurationMs)
-                    }
-                }
-
-                override fun onStartTrackingTouch(sb: SeekBar?) {
-                    userSeeking = true
-                }
-
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    userSeeking = false
-                    val target = ((sb?.progress ?: 0) / 1000f * currentDurationMs).toLong()
-                    onSeekTo(target)
-                }
-            })
-        }
-
-        // Default Progress Row: elapsed | seekBar | -remaining (Ref Image 3)
-        progressRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        posLabel = TextView(context).apply {
-            textSize = 11.5f
-            setTypeface(typeface, android.graphics.Typeface.NORMAL)
-        }
-        remLabel = TextView(context).apply {
-            textSize = 11.5f
-            setTypeface(typeface, android.graphics.Typeface.NORMAL)
-        }
-        lyricSeekContainer = FrameLayout(context)
-        lyricSeekContainer.addView(
-            seekBar,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                dp(16f),
-                Gravity.CENTER_VERTICAL,
-            ),
-        )
-
-        progressRow.addView(posLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = dp(10f)
-        })
-        progressRow.addView(
-            lyricSeekContainer,
-            LinearLayout.LayoutParams(0, dp(18f), 1f),
-        )
-        progressRow.addView(remLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(10f)
-        })
-
-        // Bottom Controls Row: [spacer 40dp] [Prev | PlayPause | Next] [Lyrics Toggle 40dp] (Ref Images 3 & 5)
-        val controlsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val leftBalanceSpacer = View(context)
-
-        val transportBox = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        prevBtn = ImageButton(context).apply {
-            background = null
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setImageResource(R.drawable.ic_island_prev)
-            setOnClickListener { onSkipPrev() }
-        }
-        playPauseBtn = ImageButton(context).apply {
-            background = null
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setImageResource(R.drawable.ic_island_pause)
-            setOnClickListener { onTogglePlayPause() }
-        }
-        nextBtn = ImageButton(context).apply {
-            background = null
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setImageResource(R.drawable.ic_island_next)
-            setOnClickListener { onSkipNext() }
-        }
-        transportBox.addView(prevBtn, LinearLayout.LayoutParams(dp(42f), dp(42f)))
-        transportBox.addView(
-            playPauseBtn,
-            LinearLayout.LayoutParams(dp(48f), dp(48f)).apply {
-                marginStart = dp(16f)
-                marginEnd = dp(16f)
-            },
-        )
-        transportBox.addView(nextBtn, LinearLayout.LayoutParams(dp(42f), dp(42f)))
-
-        lyricsToggleBtn = ImageButton(context).apply {
-            background = null
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setImageResource(R.drawable.ic_island_lyrics)
-            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-            setOnClickListener { onToggleLyrics() }
-        }
-
-        controlsRow.addView(leftBalanceSpacer, LinearLayout.LayoutParams(dp(40f), dp(40f)))
-        controlsRow.addView(
-            transportBox,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-        )
-        controlsRow.addView(lyricsToggleBtn, LinearLayout.LayoutParams(dp(40f), dp(40f)))
-
-        expandedCol.addView(headerRow)
-        expandedCol.addView(
-            expandedLyric,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(12f) },
-        )
-        expandedCol.addView(
-            progressRow,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(12f) },
-        )
-        expandedCol.addView(
-            controlsRow,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8f) },
-        )
-
-        cardContainer.addView(collapsedRow)
-        cardContainer.addView(expandedCol)
-        addView(cardContainer)
-
-        cardContainer.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    lastRawX = event.rawX
-                    lastRawY = event.rawY
-                    dragging = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val totalDx = event.rawX - downRawX
-                    val totalDy = event.rawY - downRawY
-                    if (!dragging && (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop)) {
-                        dragging = true
-                    }
-                    if (dragging) {
-                        val stepDx = (event.rawX - lastRawX).roundToInt()
-                        val stepDy = (event.rawY - lastRawY).roundToInt()
-                        lastRawX = event.rawX
-                        lastRawY = event.rawY
-                        onDragBy(stepDx, stepDy)
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
-                        onToggleExpand()
-                    }
-                    dragging = false
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    fun setArtworkBitmap(bitmap: Bitmap?) {
-        collapsedArtwork.setArtwork(bitmap)
-        expandedArtwork.setArtwork(bitmap)
-    }
-
-    fun updateSpectrum(bands: List<Float>) {
-        collapsedSpectrum.setLevels(bands.take(5))
-        expandedSpectrum.setLevels(bands.take(5))
-    }
-
-    fun stopVinylSpin() {
-        collapsedArtwork.setPlaying(false, false)
-        expandedArtwork.setPlaying(false, false)
-    }
-
-    fun bind(
-        expanded: Boolean,
-        lyricsOpen: Boolean,
-        player: PlayerUiState,
-        lyrics: LyricsState,
-        config: DynamicIslandConfig,
-        strings: AppStrings,
-        artworkBitmap: Bitmap?,
-    ) {
-        val track = player.currentTrack ?: return
-        val structuralChange =
-            lastBoundExpanded != null &&
-                (lastBoundExpanded != expanded || lastBoundLyricsOpen != lyricsOpen)
-
-        if (structuralChange) {
-            val transition = TransitionSet().apply {
-                ordering = TransitionSet.ORDERING_TOGETHER
-                addTransition(ChangeBounds().setDuration(240))
-                addTransition(Fade().setDuration(180))
-                interpolator = DecelerateInterpolator(1.4f)
-            }
-            TransitionManager.beginDelayedTransition(cardContainer, transition)
-        }
-        lastBoundExpanded = expanded
-        lastBoundLyricsOpen = lyricsOpen
-
-        val accent1 = config.accentColorArgb.toInt()
-        val accent2 = config.accentSecondaryArgb.toInt()
-        val textColor = config.fontColorArgb.toInt()
-
-        val bgColors = when (config.style) {
-            DynamicIslandStyle.IOS_CLASSIC -> intArrayOf(0xF8060709.toInt(), 0xF80B0C10.toInt())
-            DynamicIslandStyle.GRADIENT_DUO -> intArrayOf(
-                ColorUtils.setAlphaComponent(accent1, 240),
-                ColorUtils.setAlphaComponent(accent2, 232),
-            )
-            DynamicIslandStyle.LIQUID_GLASS -> intArrayOf(
-                0xF20B0D12.toInt(),
-                ColorUtils.blendARGB(0xF20B0D12.toInt(), accent1, 0.24f),
-                0xF207090D.toInt(),
-            )
-            DynamicIslandStyle.VINYL_NEON -> intArrayOf(
-                0xF7080A10.toInt(),
-                ColorUtils.blendARGB(0xF7131B2C.toInt(), accent1, 0.28f),
-            )
-        }
-        val strokeColor = when (config.style) {
-            DynamicIslandStyle.VINYL_NEON -> accent1
-            DynamicIslandStyle.LIQUID_GLASS -> ColorUtils.setAlphaComponent(Color.WHITE, 64)
-            else -> ColorUtils.setAlphaComponent(Color.WHITE, 36)
-        }
-
-        val radius = dp(if (expanded) 28f else 22f).toFloat()
-        cardContainer.background = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            bgColors,
-        ).apply {
-            cornerRadius = radius
-            setStroke(dp(1f), strokeColor)
-        }
-
-        val screenWidthPx = resources.displayMetrics.widthPixels
-        val baseWidth = if (expanded) 348f else 208f
-        val targetWidth = dp(baseWidth * config.scale).coerceAtMost(screenWidthPx - dp(20f))
-        cardContainer.layoutParams = (cardContainer.layoutParams as LayoutParams).apply {
-            width = targetWidth
-        }
-
-        val padH = dp(if (expanded) 18f else 10f)
-        val padV = dp(if (expanded) 16f else 8f)
-        cardContainer.setPadding(padH, padV, padH, padV)
-
-        collapsedRow.visibility = if (expanded) View.GONE else View.VISIBLE
-        expandedCol.visibility = if (expanded) View.VISIBLE else View.GONE
-
-        val isVinylMode = config.style == DynamicIslandStyle.VINYL_NEON && config.showVinylDisc
-        collapsedArtwork.setMode(vinylMode = isVinylMode)
-        expandedArtwork.setMode(vinylMode = isVinylMode)
-        collapsedArtwork.visibility = if (config.showVinylDisc) View.VISIBLE else View.INVISIBLE
-        expandedArtwork.visibility = if (config.showVinylDisc) View.VISIBLE else View.GONE
-        collapsedArtwork.setArtwork(artworkBitmap)
-        expandedArtwork.setArtwork(artworkBitmap)
-        collapsedArtwork.setPlaying(!expanded && isVinylMode && player.isPlaying, isVinylMode)
-        expandedArtwork.setPlaying(expanded && isVinylMode && player.isPlaying, isVinylMode)
-
-        collapsedSpectrum.visibility = if (config.showSpectrum) View.VISIBLE else View.INVISIBLE
-        collapsedSpectrum.setColors(accent2, accent1)
-
-        expandedTitle.text = track.title
-        expandedTitle.setTextColor(textColor)
-        expandedArtist.text = track.artist
-        expandedArtist.setTextColor(ColorUtils.setAlphaComponent(textColor, 172))
-        expandedSpectrum.visibility = if (config.showSpectrum) View.VISIBLE else View.INVISIBLE
-        expandedSpectrum.setColors(accent2, accent1)
-
-        // SeekBar capsule look
-        val trackBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(3f).toFloat()
-            setColor(ColorUtils.setAlphaComponent(textColor, 55))
-        }
-        val trackProgressFill = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(3f).toFloat()
-            setColor(if (config.style == DynamicIslandStyle.IOS_CLASSIC) textColor else accent2)
-        }
-        seekBar.progressDrawable = LayerDrawable(
-            arrayOf(
-                trackBg,
-                ClipDrawable(trackProgressFill, Gravity.START, ClipDrawable.HORIZONTAL),
-            ),
-        ).apply {
-            setId(0, android.R.id.background)
-            setId(1, android.R.id.progress)
-        }
-
-        currentDurationMs = player.durationMs.coerceAtLeast(1L)
-        val pos = player.positionMs.coerceIn(0L, currentDurationMs)
-        posLabel.text = formatMillis(pos)
-        posLabel.setTextColor(ColorUtils.setAlphaComponent(textColor, 165))
-        remLabel.text = formatRemainingMillis(pos, currentDurationMs)
-        remLabel.setTextColor(ColorUtils.setAlphaComponent(textColor, 165))
-        if (!userSeeking) {
-            seekBar.progress = ((pos.toFloat() / currentDurationMs.toFloat()) * 1000f).roundToInt().coerceIn(0, 1000)
-        }
-
-        // Toggle between Default Timestamps (Ref Image 3) vs Progressive Synced Lyric (Ref Image 5)
-        if (lyricsOpen && expanded) {
-            posLabel.visibility = View.GONE
-            remLabel.visibility = View.GONE
-            expandedLyric.visibility = View.VISIBLE
-            expandedLyric.text = buildProgressiveLyricSpannable(
-                lyrics = lyrics,
-                positionMs = pos,
-                litColor = textColor,
-                mutedColor = ColorUtils.setAlphaComponent(textColor, 95),
-                fallbackText = lyrics.plainFallback?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
-                    ?: strings.lyricsUnavailable,
-            )
-            (progressRow.layoutParams as LinearLayout.LayoutParams).topMargin = dp(8f)
-        } else {
-            posLabel.visibility = View.VISIBLE
-            remLabel.visibility = View.VISIBLE
-            expandedLyric.visibility = View.GONE
-            (progressRow.layoutParams as LinearLayout.LayoutParams).topMargin = dp(12f)
-        }
-
-        prevBtn.setColorFilter(textColor)
-        prevBtn.contentDescription = strings.previous
-        nextBtn.setColorFilter(textColor)
-        nextBtn.contentDescription = strings.next
-        playPauseBtn.setColorFilter(textColor)
-        playPauseBtn.contentDescription = if (player.isPlaying) strings.pause else strings.play
-        playPauseBtn.setImageResource(
-            if (player.isPlaying) R.drawable.ic_island_pause else R.drawable.ic_island_play,
-        )
-
-        lyricsToggleBtn.visibility = if (config.showMiniLyrics) View.VISIBLE else View.INVISIBLE
-        lyricsToggleBtn.contentDescription = strings.lyricsLabel
-        lyricsToggleBtn.setColorFilter(
-            if (lyricsOpen) textColor else ColorUtils.setAlphaComponent(textColor, 145),
-        )
-    }
-
-    private fun buildProgressiveLyricSpannable(
-        lyrics: LyricsState,
-        positionMs: Long,
-        litColor: Int,
-        mutedColor: Int,
-        fallbackText: String,
-    ): CharSequence {
-        val activeIdx = lyrics.activeLineIndex
-        val line: LyricLineUi = lyrics.lines.getOrNull(activeIdx)
-            ?: lyrics.lines.firstOrNull()
-            ?: return SpannableString(fallbackText).apply {
-                setSpan(ForegroundColorSpan(mutedColor), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-
-        if (activeIdx < 0) {
-            return SpannableString(line.text).apply {
-                setSpan(ForegroundColorSpan(mutedColor), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
-
-        if (line.words.isNotEmpty()) {
-            val full = buildString {
-                line.words.forEach { append(it.text) }
-            }
-            val span = SpannableString(full)
-            var cursor = 0
-            line.words.forEachIndexed { wIdx, word ->
-                val end = (cursor + word.text.length).coerceAtMost(full.length)
-                val color = if (wIdx <= lyrics.activeWordIndex) litColor else mutedColor
-                span.setSpan(ForegroundColorSpan(color), cursor, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                cursor = end
-            }
-            return span
-        }
-
-        val text = line.text
-        if (text.isEmpty()) return ""
-        val nextStartMs = lyrics.lines.getOrNull(activeIdx + 1)?.startMs ?: (line.startMs + 4200L)
-        val lineDuration = (nextStartMs - line.startMs).coerceIn(800L, 9000L)
-        val frac = ((positionMs - line.startMs).toFloat() / lineDuration.toFloat()).coerceIn(0.08f, 1.0f)
-        val litCharCount = (text.length * frac).roundToInt().coerceIn(0, text.length)
-        return SpannableString(text).apply {
-            if (litCharCount > 0) {
-                setSpan(ForegroundColorSpan(litColor), 0, litCharCount, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            if (litCharCount < text.length) {
-                setSpan(ForegroundColorSpan(mutedColor), litCharCount, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
-    }
-}
-
-private class IslandArtworkView(
-    context: Context,
-    private val cornerDp: Float,
-) : FrameLayout(context) {
-    private val imageView: ImageView
-    private val centerHole: View
-    private var spinAnimator: ObjectAnimator? = null
-    private var spinning = false
-    private var isVinylMode = false
-
-    init {
-        setMode(vinylMode = false)
-        imageView = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(R.drawable.ic_island_play)
-            setColorFilter(Color.WHITE)
-        }
-        centerHole = View(context).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF0A0B0E.toInt())
-                setStroke(1, ColorUtils.setAlphaComponent(Color.WHITE, 160))
-            }
-            visibility = View.GONE
-        }
-        addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        val holeSize = (7f * resources.displayMetrics.density).roundToInt().coerceAtLeast(6)
-        addView(
-            centerHole,
-            LayoutParams(holeSize, holeSize).apply { gravity = Gravity.CENTER },
-        )
-    }
-
-    fun setMode(vinylMode: Boolean) {
-        if (vinylMode == isVinylMode && outlineProvider != null) return
-        isVinylMode = vinylMode
-        clipToOutline = true
-        val radiusPx = cornerDp * resources.displayMetrics.density
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                if (vinylMode) {
-                    outline.setOval(0, 0, view.width, view.height)
-                } else {
-                    outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
-                }
-            }
-        }
-        background = GradientDrawable().apply {
-            shape = if (vinylMode) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
-            if (!vinylMode) this.cornerRadius = radiusPx
-            setColor(0xFF1A1C22.toInt())
-        }
-        centerHole.visibility = if (vinylMode) View.VISIBLE else View.GONE
-        if (!vinylMode) {
-            rotation = 0f
-        }
-        invalidateOutline()
-    }
-
-    fun setArtwork(bitmap: Bitmap?) {
-        if (bitmap != null) {
-            imageView.clearColorFilter()
-            imageView.setImageBitmap(bitmap)
-        } else {
-            imageView.setImageResource(R.drawable.ic_island_play)
-            imageView.setColorFilter(Color.WHITE)
-        }
-    }
-
-    fun setPlaying(playing: Boolean, vinylMode: Boolean) {
-        val shouldSpin = playing && vinylMode
-        if (shouldSpin == spinning) return
-        spinning = shouldSpin
-        if (shouldSpin) {
-            val anim = spinAnimator ?: ObjectAnimator.ofFloat(this, ROTATION, rotation, rotation + 360f).apply {
-                duration = 8000L
-                repeatCount = ObjectAnimator.INFINITE
-                interpolator = LinearInterpolator()
-            }.also { spinAnimator = it }
-            anim.start()
-        } else {
-            spinAnimator?.cancel()
-            spinAnimator = null
-        }
-    }
-}
-
-private class IslandSpectrumView(
-    context: Context,
-    private val barCount: Int,
+    private val controller: SystemDynamicIslandController,
+    val isCard: Boolean,
 ) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var levels: List<Float> = List(barCount) { 0.25f }
-    private var primaryColor = 0xFFD9C7BD.toInt()
-    private var secondaryColor = 0xFFA38F85.toInt()
-
-    fun setLevels(newLevels: List<Float>) {
-        levels = if (newLevels.isEmpty()) List(barCount) { 0.25f } else newLevels.take(barCount)
-        invalidate()
-    }
-
-    fun setColors(primary: Int, secondary: Int) {
-        primaryColor = primary
-        secondaryColor = secondary
+    init {
+        setWillNotDraw(false)
+        setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val count = levels.size.coerceAtLeast(1)
-        val totalW = width.toFloat()
-        val totalH = height.toFloat()
-        if (totalW <= 0f || totalH <= 0f) return
-        val gap = (totalW / count) * 0.36f
-        val barW = ((totalW - gap * (count - 1)) / count).coerceAtLeast(2.2f)
-
-        levels.forEachIndexed { idx, raw ->
-            val level = raw.coerceIn(0.18f, 1.0f)
-            val barH = totalH * level
-            val x = idx * (barW + gap)
-            val y = (totalH - barH) / 2f
-            paint.color = ColorUtils.blendARGB(primaryColor, secondaryColor, idx / count.toFloat())
-            canvas.drawRoundRect(x, y, x + barW, y + barH, barW / 2f, barW / 2f, paint)
-        }
+        controller.drawInto(this, canvas)
     }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean = controller.onTouch(this, event)
 }

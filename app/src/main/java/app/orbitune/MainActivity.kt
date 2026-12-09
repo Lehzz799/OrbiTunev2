@@ -43,11 +43,11 @@ import androidx.navigation.toRoute
 import app.orbitune.data.model.AppThemeMode
 import app.orbitune.data.model.AudioPlaybackConfig
 import app.orbitune.data.model.AudioQuality
-import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.RecapUiState
 import app.orbitune.data.model.Track
 import app.orbitune.data.model.UserAccountState
+import app.orbitune.overlay.IslandConfig
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.i18n.formatLocalized
@@ -165,7 +165,7 @@ private fun OrbiTuneRoot(
     val audioQuality by app.prefs.audioQuality.collectAsStateWithLifecycle(initialValue = AudioQuality.HIGH)
     val audioPlaybackConfig by app.prefs.audioPlaybackConfig.collectAsStateWithLifecycle(initialValue = AudioPlaybackConfig())
     val accountState by app.prefs.accountState.collectAsStateWithLifecycle(initialValue = UserAccountState())
-    val dynamicIslandConfig by app.prefs.dynamicIslandConfig.collectAsStateWithLifecycle(initialValue = DynamicIslandConfig())
+    val dynamicIslandConfig by app.prefs.islandConfig.collectAsStateWithLifecycle(initialValue = IslandConfig())
     val nowPlayingConfig by app.prefs.nowPlayingConfig.collectAsStateWithLifecycle(initialValue = NowPlayingConfig())
 
     val playerState by app.playbackManager.playerState.collectAsStateWithLifecycle()
@@ -470,10 +470,9 @@ private fun OrbiTuneRoot(
                         composable<RouteSettingsDynamicIsland> {
                             DynamicIslandSettingsScreen(
                                 prefs = app.prefs,
-                                dynamicIslandConfig = dynamicIslandConfig,
+                                islandConfig = dynamicIslandConfig,
                                 playerState = playerState,
                                 lyricsState = lyricsState,
-                                spectrumBands = spectrumBands,
                                 bottomContentPadding = bottomContentPadding,
                                 onTogglePlayPause = { app.playbackManager.togglePlayPause() },
                                 onSkipNext = { app.playbackManager.skipNext() },

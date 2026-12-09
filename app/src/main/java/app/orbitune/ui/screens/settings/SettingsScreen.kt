@@ -47,10 +47,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.orbitune.data.model.AppThemeMode
 import app.orbitune.data.model.AudioQuality
-import app.orbitune.data.model.DynamicIslandConfig
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.i18n.formatLocalized
+import app.orbitune.overlay.IslandConfig
 import app.orbitune.overlay.canDrawSystemOverlays
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 
@@ -58,7 +58,7 @@ import app.orbitune.ui.theme.LocalOrbiTuneColors
 fun SettingsScreen(
     themeMode: AppThemeMode,
     audioQuality: AudioQuality,
-    dynamicIslandConfig: DynamicIslandConfig,
+    dynamicIslandConfig: IslandConfig,
     appLanguage: AppLanguage,
     favoritesCount: Int,
     historyCount: Int,
