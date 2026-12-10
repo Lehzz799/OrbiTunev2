@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.os.Build
 import android.text.TextPaint
@@ -60,6 +61,7 @@ class IslandFrame {
     var lite = false
     var holeX = Float.NaN
     var isFavorite = false
+    val bandLevels = floatArrayOf(0.35f, 0.65f, 0.45f, 0.80f, 0.40f)
 }
 
 /**
@@ -454,6 +456,38 @@ class IslandRenderer(private val density: Float) {
             stroke.color = f.colors.border
             canvas.drawPath(path, stroke)
         }
+        if (!f.lite) {
+            drawOrbitRimGlow(canvas, geo, f, radius, m)
+        }
+    }
+
+    private fun drawOrbitRimGlow(canvas: Canvas, geo: IslandGeometry, f: IslandFrame, radius: Float, m: Float) {
+        val col = f.colors
+        val silver = 0xFFDCEBFF.toInt()
+        val accent = blendRgb(col.accent, silver, 0.45f)
+        val alphaBase = if (f.playing) 0.52f else 0.24f
+        val angleDeg = ((f.now % 5200L) / 5200f) * 360f
+        val sweep = SweepGradient(
+            rect.centerX(),
+            rect.centerY(),
+            intArrayOf(
+                Color.TRANSPARENT,
+                withAlpha(silver, alphaBase * 0.75f),
+                withAlpha(accent, alphaBase),
+                Color.TRANSPARENT,
+                withAlpha(silver, alphaBase * 0.55f),
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0.0f, 0.14f, 0.25f, 0.42f, 0.68f, 1.0f),
+        )
+        matrix.setRotate(angleDeg, rect.centerX(), rect.centerY())
+        sweep.setLocalMatrix(matrix)
+        stroke.shader = sweep
+        stroke.maskFilter = null
+        stroke.strokeWidth = dp(lerp(1.15f, 1.45f, m))
+        shapePath(edgePath, geo, rect, radius, m, dp(0.6f))
+        canvas.drawPath(edgePath, stroke)
+        stroke.shader = null
     }
 
     private fun drawContent(canvas: Canvas, geo: IslandGeometry, f: IslandFrame, m: Float) {
@@ -617,10 +651,12 @@ class IslandRenderer(private val density: Float) {
         fill.color = withAlpha(f.colors.eq, a)
         when (style) {
             EqStyle.BARS -> {
-                val bw = max(dp(1.5f), r.width() * 0.11f)
+                val bw = max(dp(1.6f), r.width() * 0.115f)
                 val pitch = (r.width() - bw) / 4f
                 for (i in 0 until 5) {
-                    val moving = 0.22f + 0.78f * abs(sin(phase * (1f + i * 0.17f) + i * 1.3f))
+                    val waveMod = 0.20f + 0.80f * abs(sin(phase * (1f + i * 0.17f) + i * 1.3f))
+                    val spectrum = f.bandLevels[i].coerceIn(0.18f, 1f)
+                    val moving = (waveMod * 0.42f + spectrum * 0.58f).coerceIn(0.20f, 1f)
                     val h = max(bw, r.height() * lerp(REST[i], moving, level))
                     val x = r.left + i * pitch
                     tmp.set(x, r.centerY() - h / 2, x + bw, r.centerY() + h / 2)
@@ -630,16 +666,18 @@ class IslandRenderer(private val density: Float) {
             EqStyle.DOTS -> {
                 val pitch = r.width() / 5f
                 for (i in 0 until 5) {
-                    val moving = 0.25f + 0.75f * abs(sin(phase * (1f + i * 0.17f) + i * 1.3f))
+                    val spectrum = f.bandLevels[i].coerceIn(0.20f, 1f)
+                    val moving = (0.25f + 0.75f * abs(sin(phase * (1f + i * 0.17f) + i * 1.3f))) * 0.5f + spectrum * 0.5f
                     val k = lerp(REST[i], moving, level)
                     val rr = pitch * 0.5f * (0.45f + 0.5f * k)
-                    val dy = r.height() * 0.22f * level * sin(phase * 2f + i * 1.1f)
+                    val dy = r.height() * 0.24f * level * sin(phase * 2f + i * 1.1f)
                     canvas.drawCircle(r.left + pitch * (i + 0.5f), r.centerY() + dy, rr, fill)
                 }
             }
             EqStyle.WAVE -> {
                 val n = 16
-                val amp = r.height() * 0.36f * lerp(0.7f, 1f, level)
+                val avgEnergy = (f.bandLevels[0] + f.bandLevels[1] + f.bandLevels[2]) / 3f
+                val amp = r.height() * (0.30f + 0.16f * avgEnergy) * lerp(0.7f, 1f, level)
                 val shift = if (level > 0f) phase * level else 0f
                 wave.reset()
                 for (i in 0..n) {
@@ -653,7 +691,7 @@ class IslandRenderer(private val density: Float) {
                 stroke.maskFilter = null
                 stroke.strokeCap = Paint.Cap.ROUND
                 stroke.strokeJoin = Paint.Join.ROUND
-                stroke.strokeWidth = max(dp(1.6f), r.height() * 0.15f)
+                stroke.strokeWidth = max(dp(1.7f), r.height() * 0.15f)
                 stroke.color = withAlpha(f.colors.eq, a)
                 canvas.drawPath(wave, stroke)
                 stroke.strokeCap = Paint.Cap.BUTT
@@ -974,6 +1012,15 @@ class IslandRenderer(private val density: Float) {
             }
             lyricLine(canvas, f.lyric!!, f.lyricFill, textLeft, textRight, ly, lyricSize, col.text, a * (if (prev != null) fade else 1f), f, false, geo, split = false, heavy = false)
         }
+        // Subtle OrbiTune crescent emblem in expanded card top-right corner
+        drawOrbiBadge(
+            canvas = canvas,
+            cx = c.right - geo.cardPadX - geo.sdp(10f),
+            cy = c.top + geo.cardPadTop + geo.sdp(9f),
+            r = geo.sdp(6.5f),
+            color = blendRgb(col.text, col.accent, 0.35f),
+            alpha = a * 0.65f,
+        )
         val page = f.lyricPage.coerceIn(0f, 1f)
         val areaTop = cover.bottom
         if (page < 1f) {
@@ -1091,10 +1138,15 @@ class IslandRenderer(private val density: Float) {
             fill.shader = null
         }
         if (known) {
-            val haloR = geo.sdp(if (touched) 9f else 5.2f)
-            val dotR = geo.sdp(if (touched) 6f else 3.1f)
-            fill.color = withAlpha(col.accent, aa * 0.32f)
-            canvas.drawCircle(barEnd, cy, haloR, fill)
+            val haloR = geo.sdp(if (touched) 9.5f else 5.8f)
+            val dotR = geo.sdp(if (touched) 6.2f else 3.2f)
+            stroke.shader = null
+            stroke.maskFilter = null
+            stroke.strokeWidth = dp(1.2f)
+            stroke.color = withAlpha(blendRgb(col.accent, 0xFFDCEBFF.toInt(), 0.55f), aa * 0.85f)
+            canvas.drawCircle(barEnd, cy, haloR, stroke)
+            fill.color = withAlpha(col.accent, aa * 0.34f)
+            canvas.drawCircle(barEnd, cy, haloR * 0.82f, fill)
             fill.color = withAlpha(col.text, aa)
             canvas.drawCircle(barEnd, cy, dotR, fill)
         }
@@ -1131,21 +1183,34 @@ class IslandRenderer(private val density: Float) {
         val full = withAlpha(col.text, a)
 
         if (!compact) {
-            hitFavorite.set(fx - geo.sdp(20f), cy - hit, fx + geo.sdp(20f), cy + hit)
-            val favColor = if (f.isFavorite) withAlpha(0xFFFF4D6D.toInt(), a) else withAlpha(col.text, a * 0.62f)
-            drawIcon(canvas, Glyph.HEART, fx, cy, geo.sdp(21f) * scaleFor(f, 4), favColor, outline = !f.isFavorite)
-
-            val ps = scaleFor(f, 1)
-            val pw = geo.sdp(50f) * ps
-            val ph = geo.sdp(36f) * ps
-            tmp.set(cx - pw / 2f, cy - ph / 2f, cx + pw / 2f, cy + ph / 2f)
+            // Silver-glass circular capsules behind Favorite & Lyrics controls
+            val sideR = geo.sdp(16.5f)
             fill.shader = null
-            fill.color = withAlpha(col.accent, a * 0.22f)
-            canvas.drawRoundRect(tmp, ph / 2f, ph / 2f, fill)
+            fill.color = withAlpha(0xFFDCEBFF.toInt(), a * 0.11f)
+            canvas.drawCircle(fx, cy, sideR, fill)
             stroke.shader = null
             stroke.maskFilter = null
-            stroke.strokeWidth = dp(1f)
-            stroke.color = withAlpha(col.text, a * 0.16f)
+            stroke.strokeWidth = dp(0.8f)
+            stroke.color = withAlpha(0xFFDCEBFF.toInt(), a * 0.24f)
+            canvas.drawCircle(fx, cy, sideR, stroke)
+
+            hitFavorite.set(fx - geo.sdp(20f), cy - hit, fx + geo.sdp(20f), cy + hit)
+            val favColor = if (f.isFavorite) withAlpha(0xFFFF4D6D.toInt(), a) else withAlpha(col.text, a * 0.72f)
+            drawIcon(canvas, Glyph.HEART, fx, cy, geo.sdp(20f) * scaleFor(f, 4), favColor, outline = !f.isFavorite)
+
+            val ps = scaleFor(f, 1)
+            val pw = geo.sdp(54f) * ps
+            val ph = geo.sdp(38f) * ps
+            tmp.set(cx - pw / 2f, cy - ph / 2f, cx + pw / 2f, cy + ph / 2f)
+            val silverTop = withAlpha(blendRgb(col.accent, 0xFFDCEBFF.toInt(), 0.55f), a * 0.34f)
+            val silverBottom = withAlpha(col.accent, a * 0.18f)
+            fill.shader = LinearGradient(tmp.left, tmp.top, tmp.right, tmp.bottom, silverTop, silverBottom, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(tmp, ph / 2f, ph / 2f, fill)
+            fill.shader = null
+            stroke.shader = null
+            stroke.maskFilter = null
+            stroke.strokeWidth = dp(1.1f)
+            stroke.color = withAlpha(0xFFDCEBFF.toInt(), a * 0.42f)
             canvas.drawRoundRect(tmp, ph / 2f, ph / 2f, stroke)
         } else {
             hitFavorite.setEmpty()
@@ -1155,11 +1220,37 @@ class IslandRenderer(private val density: Float) {
         drawIcon(canvas, if (f.playing) Glyph.PAUSE else Glyph.PLAY, cx, cy, playIcon * scaleFor(f, 1), full, outline)
         drawIcon(canvas, Glyph.NEXT, nextC, cy, icon * scaleFor(f, 2), if (f.hasNext) full else withAlpha(col.text, a * 0.35f), outline)
         if (lyrics) {
+            val sideR = geo.sdp(16.5f)
+            fill.shader = null
+            fill.color = withAlpha(0xFFDCEBFF.toInt(), a * (if (f.lyricPage > 0.5f) 0.24f else 0.11f))
+            canvas.drawCircle(lx, cy, sideR, fill)
+            stroke.shader = null
+            stroke.maskFilter = null
+            stroke.strokeWidth = dp(0.8f)
+            stroke.color = withAlpha(0xFFDCEBFF.toInt(), a * (if (f.lyricPage > 0.5f) 0.52f else 0.24f))
+            canvas.drawCircle(lx, cy, sideR, stroke)
+
             hitLyrics.set(lx - geo.sdp(20f), cy - hit, lx + geo.sdp(20f), cy + hit)
-            drawIcon(canvas, Glyph.LYRICS, lx, cy, geo.sdp(22f) * scaleFor(f, 3), withAlpha(col.text, a * (if (f.lyricPage > 0.5f) 1f else 0.62f)), outline = true)
+            drawIcon(canvas, Glyph.LYRICS, lx, cy, geo.sdp(20f) * scaleFor(f, 3), withAlpha(col.text, a * (if (f.lyricPage > 0.5f) 1f else 0.72f)), outline = true)
         } else {
             hitLyrics.setEmpty()
         }
+    }
+
+    private fun drawOrbiBadge(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int, alpha: Float) {
+        if (alpha <= 0.01f) return
+        fill.shader = null
+        fill.color = withAlpha(color, alpha)
+        canvas.drawCircle(cx, cy, r * 0.30f, fill)
+        stroke.shader = null
+        stroke.maskFilter = null
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = max(dp(1.2f), r * 0.22f)
+        stroke.color = withAlpha(color, alpha * 0.9f)
+        tmp.set(cx - r, cy - r, cx + r, cy + r)
+        canvas.drawArc(tmp, -155f, 115f, false, stroke)
+        canvas.drawArc(tmp, 25f, 115f, false, stroke)
+        stroke.strokeCap = Paint.Cap.BUTT
     }
 
     private fun scaleFor(f: IslandFrame, i: Int) = if (f.pressedButton == i) f.pressScale else 1f

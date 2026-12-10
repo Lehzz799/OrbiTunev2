@@ -23,6 +23,7 @@ import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.data.model.PlaybackEffectPreset
 import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.SeekBarStyle
+import app.orbitune.data.model.ThemeAccentMode
 import app.orbitune.data.model.UserAccountState
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.overlay.IslandConfig
@@ -48,6 +49,9 @@ class OrbiTunePreferences(private val context: Context) {
         val AUDIO_REVERB = booleanPreferencesKey("audio_reverb")
         val AUDIO_SPATIAL_8D = booleanPreferencesKey("audio_spatial_8d")
         val AUDIO_EFFECT_PRESET = stringPreferencesKey("audio_effect_preset")
+        val AUDIO_VOCAL_REDUCER = booleanPreferencesKey("audio_vocal_reducer")
+        val AUDIO_SHAKE_SKIP = booleanPreferencesKey("audio_shake_skip")
+        val AUDIO_VOLUME_SKIP = booleanPreferencesKey("audio_volume_skip")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val YT_COOKIE = stringPreferencesKey("yt_cookie")
         val ACCOUNT_NAME = stringPreferencesKey("account_name")
@@ -83,6 +87,9 @@ class OrbiTunePreferences(private val context: Context) {
         val NP_COVER_STYLE = stringPreferencesKey("np_cover_style")
         val NP_LYRICS_RENDER_ENGINE = stringPreferencesKey("np_lyrics_render_engine")
         val NP_LYRICS_ZEN_AUTO_HIDE = booleanPreferencesKey("np_lyrics_zen_auto_hide")
+        val NP_AMBIENT_MOTION = booleanPreferencesKey("np_ambient_motion")
+        val NP_VISUALIZER_BACKDROP = booleanPreferencesKey("np_visualizer_backdrop")
+        val NP_THEME_ACCENT_MODE = stringPreferencesKey("np_theme_accent_mode")
         val DI_AUVALYS_CONFIG_JSON = stringPreferencesKey("di_auvalys_config_json")
     }
 
@@ -132,6 +139,9 @@ class OrbiTunePreferences(private val context: Context) {
                         prefs[Keys.AUDIO_EFFECT_PRESET] ?: PlaybackEffectPreset.NORMAL.name,
                     )
                 }.getOrDefault(PlaybackEffectPreset.NORMAL),
+                vocalReducerEnabled = prefs[Keys.AUDIO_VOCAL_REDUCER] ?: false,
+                shakeToSkipEnabled = prefs[Keys.AUDIO_SHAKE_SKIP] ?: false,
+                volumeKeySkipEnabled = prefs[Keys.AUDIO_VOLUME_SKIP] ?: false,
             )
         }
 
@@ -210,7 +220,7 @@ class OrbiTunePreferences(private val context: Context) {
                         prefs[Keys.NP_FONT_PRESET] ?: PlayerFontPreset.SYSTEM_DEFAULT.name,
                     )
                 }.getOrDefault(PlayerFontPreset.SYSTEM_DEFAULT),
-                fontWeightLevel = (prefs[Keys.NP_FONT_WEIGHT] ?: 600).coerceIn(300, 800),
+                fontWeightLevel = (prefs[Keys.NP_FONT_WEIGHT] ?: 700).coerceIn(300, 800),
                 customFontPath = prefs[Keys.NP_CUSTOM_FONT_PATH]?.takeIf { it.isNotBlank() },
                 customFontName = prefs[Keys.NP_CUSTOM_FONT_NAME]?.takeIf { it.isNotBlank() },
                 landscapeLyricsSide = runCatching {
@@ -220,7 +230,7 @@ class OrbiTunePreferences(private val context: Context) {
                 }.getOrDefault(LandscapeLyricsSide.RIGHT),
                 bottomBlurEnabled = prefs[Keys.NP_BOTTOM_BLUR] ?: true,
                 mainTextScale = (prefs[Keys.NP_MAIN_TEXT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
-                lyricTextScale = (prefs[Keys.NP_LYRIC_TEXT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.40f),
+                lyricTextScale = (prefs[Keys.NP_LYRIC_TEXT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.45f),
                 lyricsTranslationEnabled = prefs[Keys.NP_LYRICS_TRANSLATE] ?: false,
                 lyricsTranslationLang = prefs[Keys.NP_LYRICS_TRANSLATE_LANG]?.takeIf { it.isNotBlank() } ?: "id",
                 lyricsRomanizationEnabled = prefs[Keys.NP_LYRICS_ROMANIZE] ?: false,
@@ -238,6 +248,13 @@ class OrbiTunePreferences(private val context: Context) {
                     )
                 }.getOrDefault(LyricsRenderEngine.V2_WORD_BY_WORD),
                 lyricsZenAutoHide = prefs[Keys.NP_LYRICS_ZEN_AUTO_HIDE] ?: true,
+                ambientMotionEnabled = prefs[Keys.NP_AMBIENT_MOTION] ?: true,
+                visualizerBackdropEnabled = prefs[Keys.NP_VISUALIZER_BACKDROP] ?: true,
+                themeAccentMode = runCatching {
+                    ThemeAccentMode.valueOf(
+                        prefs[Keys.NP_THEME_ACCENT_MODE] ?: ThemeAccentMode.DYNAMIC_COVER.name,
+                    )
+                }.getOrDefault(ThemeAccentMode.DYNAMIC_COVER),
             )
         }
 
@@ -269,6 +286,9 @@ class OrbiTunePreferences(private val context: Context) {
             it[Keys.AUDIO_REVERB] = config.reverbEnabled
             it[Keys.AUDIO_SPATIAL_8D] = config.spatial8dEnabled
             it[Keys.AUDIO_EFFECT_PRESET] = config.effectPreset.name
+            it[Keys.AUDIO_VOCAL_REDUCER] = config.vocalReducerEnabled
+            it[Keys.AUDIO_SHAKE_SKIP] = config.shakeToSkipEnabled
+            it[Keys.AUDIO_VOLUME_SKIP] = config.volumeKeySkipEnabled
         }
     }
 
@@ -369,7 +389,7 @@ class OrbiTunePreferences(private val context: Context) {
             it[Keys.NP_LANDSCAPE_LYRICS_SIDE] = config.landscapeLyricsSide.name
             it[Keys.NP_BOTTOM_BLUR] = config.bottomBlurEnabled
             it[Keys.NP_MAIN_TEXT_SCALE] = config.mainTextScale.coerceIn(0.85f, 1.25f)
-            it[Keys.NP_LYRIC_TEXT_SCALE] = config.lyricTextScale.coerceIn(0.80f, 1.40f)
+            it[Keys.NP_LYRIC_TEXT_SCALE] = config.lyricTextScale.coerceIn(0.80f, 1.45f)
             it[Keys.NP_LYRICS_TRANSLATE] = config.lyricsTranslationEnabled
             it[Keys.NP_LYRICS_TRANSLATE_LANG] = config.lyricsTranslationLang.ifBlank { "id" }
             it[Keys.NP_LYRICS_ROMANIZE] = config.lyricsRomanizationEnabled
@@ -379,6 +399,9 @@ class OrbiTunePreferences(private val context: Context) {
             it[Keys.NP_COVER_STYLE] = config.nowPlayingCoverStyle.name
             it[Keys.NP_LYRICS_RENDER_ENGINE] = config.lyricsRenderEngine.name
             it[Keys.NP_LYRICS_ZEN_AUTO_HIDE] = config.lyricsZenAutoHide
+            it[Keys.NP_AMBIENT_MOTION] = config.ambientMotionEnabled
+            it[Keys.NP_VISUALIZER_BACKDROP] = config.visualizerBackdropEnabled
+            it[Keys.NP_THEME_ACCENT_MODE] = config.themeAccentMode.name
         }
     }
 

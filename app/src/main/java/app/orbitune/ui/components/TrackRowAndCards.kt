@@ -2,9 +2,14 @@ package app.orbitune.ui.components
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,17 +45,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.orbitune.data.model.DownloadTaskState
 import app.orbitune.data.model.Track
@@ -65,6 +74,7 @@ import com.maxrave.kotlinytmusicscraper.models.SongItem
 import com.maxrave.kotlinytmusicscraper.models.VideoItem
 import com.maxrave.kotlinytmusicscraper.models.YTItem
 import java.util.Locale
+import kotlin.math.roundToInt
 
 fun formatDuration(seconds: Int): String {
     if (seconds <= 0) return "--:--"
@@ -115,22 +125,116 @@ fun TrackListRow(
     val s = LocalAppStrings.current
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
+    var swipeOffsetX by remember { mutableFloatStateOf(0f) }
+    val animatedOffsetX by animateFloatAsState(
+        targetValue = swipeOffsetX.coerceIn(-130f, 130f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "track_swipe_x",
+    )
+    val swipeEnabled = onPlayNext != null || onAddToQueue != null
 
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .testTag("track_row_${track.id}"),
-        shape = RoundedCornerShape(18.dp),
-        color = if (isCurrent) colors.accentSoft else colors.surface.copy(alpha = 0f),
+            .clip(RoundedCornerShape(18.dp)),
     ) {
-        Row(
+        if (swipeEnabled && kotlin.math.abs(animatedOffsetX) > 4f) {
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(colors.accentSoft)
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (animatedOffsetX > 8f && onPlayNext != null) {
+                        Icon(
+                            imageVector = Icons.Filled.QueuePlayNext,
+                            contentDescription = s.playNext,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = s.playNext,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accent,
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (animatedOffsetX < -8f && onAddToQueue != null) {
+                        Text(
+                            text = s.addToQueue,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accent,
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = s.addToQueue,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
+                .clip(RoundedCornerShape(18.dp))
+                .then(
+                    if (swipeEnabled) {
+                        Modifier.pointerInput(track.id, onPlayNext, onAddToQueue) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { swipeOffsetX = 0f },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val next = swipeOffsetX + dragAmount
+                                    swipeOffsetX = when {
+                                        next > 0f && onPlayNext == null -> 0f
+                                        next < 0f && onAddToQueue == null -> 0f
+                                        else -> next.coerceIn(-140f, 140f)
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (swipeOffsetX > 76f && onPlayNext != null) {
+                                        onPlayNext()
+                                        Toast.makeText(context, s.addedToPlayNextToast, Toast.LENGTH_SHORT).show()
+                                    } else if (swipeOffsetX < -76f && onAddToQueue != null) {
+                                        onAddToQueue()
+                                        Toast.makeText(context, s.addedToQueueToast, Toast.LENGTH_SHORT).show()
+                                    }
+                                    swipeOffsetX = 0f
+                                },
+                                onDragCancel = { swipeOffsetX = 0f },
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .clickable(onClick = onClick)
+                .testTag("track_row_${track.id}"),
+            shape = RoundedCornerShape(18.dp),
+            color = if (isCurrent) colors.accentSoft else colors.surface.copy(alpha = 0f),
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             Box(
                 modifier = Modifier
                     .size(52.dp)
@@ -310,6 +414,7 @@ fun TrackListRow(
                     extraActions?.invoke { menuExpanded = false }
                 }
             }
+        }
         }
     }
 }

@@ -90,14 +90,17 @@ import app.orbitune.data.model.LandscapeLyricsSide
 import app.orbitune.data.model.LyricsState
 import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.NowPlayingCoverStyle
+import app.orbitune.data.model.SongMoment
 import app.orbitune.data.model.Track
 import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.playback.PlayerUiState
+import app.orbitune.ui.components.AmbientMotionSpectrumBackdrop
 import app.orbitune.ui.components.BottomFrostedBlurOverlay
 import app.orbitune.ui.components.MinimalTransportRow
 import app.orbitune.ui.components.PlayerBottomActionBar
 import app.orbitune.ui.components.PlayerVolumeBar
 import app.orbitune.ui.components.SingleLineSyncedLyricText
+import app.orbitune.ui.components.SongMomentsStrip
 import app.orbitune.ui.components.StyledPlayerSeekBar
 import app.orbitune.ui.components.SyncedLyricsPanel
 import app.orbitune.ui.components.formatMillis
@@ -143,6 +146,9 @@ fun NowPlayingScreen(
     onOpenDrivingMode: () -> Unit = {},
     onToggleAbLoop: () -> Unit = {},
     onOpenLockScreenMode: () -> Unit = {},
+    moments: List<SongMoment> = emptyList(),
+    onAddMoment: () -> Unit = {},
+    onDeleteMoment: (Long) -> Unit = {},
 ) {
     val track = playerState.currentTrack
     if (track == null) {
@@ -299,6 +305,14 @@ fun NowPlayingScreen(
                 )
             }
         }
+
+        AmbientMotionSpectrumBackdrop(
+            gradientColors = listOf(primaryColor, midColor, deepColor),
+            spectrumBands = spectrumBands,
+            isPlaying = playerState.isPlaying,
+            ambientMotionEnabled = nowPlayingConfig.ambientMotionEnabled,
+            visualizerEnabled = nowPlayingConfig.visualizerBackdropEnabled,
+        )
 
         if (nowPlayingConfig.bottomBlurEnabled && (!isFullBleed || isLandscape)) {
             BottomFrostedBlurOverlay(
@@ -555,6 +569,15 @@ fun NowPlayingScreen(
                         onToggleAbLoop = onToggleAbLoop,
                     )
 
+                    SongMomentsStrip(
+                        moments = moments,
+                        currentPositionMs = playerState.positionMs,
+                        inkColor = inkColor,
+                        onSeekTo = onSeekTo,
+                        onAddMoment = onAddMoment,
+                        onDeleteMoment = onDeleteMoment,
+                    )
+
                     Spacer(modifier = Modifier.height(4.dp))
 
                     val dur = playerState.durationMs.coerceAtLeast(1L)
@@ -773,6 +796,15 @@ fun NowPlayingScreen(
                             inkColor = Color.White,
                             onOpenAudioEffects = onOpenAudioEffects,
                             onToggleAbLoop = onToggleAbLoop,
+                        )
+
+                        SongMomentsStrip(
+                            moments = moments,
+                            currentPositionMs = playerState.positionMs,
+                            inkColor = Color.White,
+                            onSeekTo = onSeekTo,
+                            onAddMoment = onAddMoment,
+                            onDeleteMoment = onDeleteMoment,
                         )
                     }
 

@@ -22,6 +22,7 @@ class LibraryRepository(
     private val playlistDao = db.playlistDao()
     private val searchHistoryDao = db.searchHistoryDao()
     private val listeningStatDao = db.listeningStatDao()
+    private val songMomentDao = db.songMomentDao()
 
     val favorites: Flow<List<Track>> =
         favoriteDao.observeAll().map { rows -> rows.map { it.toTrack() } }
@@ -58,6 +59,22 @@ class LibraryRepository(
 
     fun observePlaylistTracks(playlistId: Long): Flow<List<Track>> =
         playlistDao.observeTracks(playlistId).map { rows -> rows.map { it.toTrack() } }
+
+    fun observeSongMoments(trackId: String): Flow<List<app.orbitune.data.model.SongMoment>> =
+        songMomentDao.observeForTrack(trackId).map { rows -> rows.map { it.toModel() } }
+
+    suspend fun addSongMoment(trackId: String, timestampMs: Long, label: String): Long =
+        songMomentDao.insert(
+            SongMomentEntity(
+                trackId = trackId,
+                timestampMs = timestampMs.coerceAtLeast(0L),
+                label = label.trim().ifEmpty { "Moment" },
+            ),
+        )
+
+    suspend fun deleteSongMoment(momentId: Long) {
+        songMomentDao.deleteById(momentId)
+    }
 
     suspend fun toggleFavorite(track: Track): Boolean {
         val exists = favoriteDao.isFavorite(track.id)

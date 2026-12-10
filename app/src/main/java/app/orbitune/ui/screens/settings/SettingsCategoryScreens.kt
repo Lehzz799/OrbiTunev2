@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.GraphicEq
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
@@ -91,6 +93,7 @@ import app.orbitune.data.model.EqualizerState
 import app.orbitune.data.model.LyricsRenderEngine
 import app.orbitune.data.model.NowPlayingConfig
 import app.orbitune.data.model.SleepTimerState
+import app.orbitune.data.model.ThemeAccentMode
 import app.orbitune.data.prefs.OrbiTunePreferences
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.LocalAppStrings
@@ -160,6 +163,7 @@ fun ViewSettingsScreen(
     val s = LocalAppStrings.current
     val scope = rememberCoroutineScope()
     var showThemePopup by remember { mutableStateOf(false) }
+    var showAccentPopup by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
@@ -178,7 +182,7 @@ fun ViewSettingsScreen(
             )
         }
 
-        // Theme Mode Popup Trigger Card
+        // Theme Mode & OrbiTune Accent Lock + Ambient Visualizer Backdrop
         item {
             Surface(
                 modifier = Modifier
@@ -187,14 +191,53 @@ fun ViewSettingsScreen(
                 shape = RoundedCornerShape(22.dp),
                 color = colors.surface,
             ) {
-                CustomizerTriggerRow(
-                    icon = Icons.Filled.Palette,
-                    iconTint = colors.accent,
-                    title = s.themeLabel(themeMode),
-                    currentValue = s.themeSubtitle(themeMode),
-                    testTag = "view_open_theme_popup",
-                    onClick = { showThemePopup = true },
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    CustomizerTriggerRow(
+                        icon = Icons.Filled.Palette,
+                        iconTint = colors.accent,
+                        title = s.themeLabel(themeMode),
+                        currentValue = s.themeSubtitle(themeMode),
+                        testTag = "view_open_theme_popup",
+                        onClick = { showThemePopup = true },
+                    )
+                    HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                    CustomizerTriggerRow(
+                        icon = Icons.Filled.ColorLens,
+                        iconTint = Color(0xFF5A9DF8),
+                        title = s.themeAccentLockTitle,
+                        currentValue = s.themeAccentLabel(nowPlayingConfig.themeAccentMode),
+                        testTag = "view_open_accent_lock_popup",
+                        onClick = { showAccentPopup = true },
+                    )
+                    HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                    LyricsSwitchRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        iconTint = Color(0xFFBF5AF2),
+                        title = s.ambientMotionTitle,
+                        subtitle = s.ambientMotionDesc,
+                        checked = nowPlayingConfig.ambientMotionEnabled,
+                        testTag = "view_ambient_motion_switch",
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                prefs.updateNowPlayingConfig(nowPlayingConfig.copy(ambientMotionEnabled = enabled))
+                            }
+                        },
+                    )
+                    HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                    LyricsSwitchRow(
+                        icon = Icons.Filled.GraphicEq,
+                        iconTint = Color(0xFF34C759),
+                        title = s.visualizerBackdropTitle,
+                        subtitle = s.visualizerBackdropDesc,
+                        checked = nowPlayingConfig.visualizerBackdropEnabled,
+                        testTag = "view_visualizer_backdrop_switch",
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                prefs.updateNowPlayingConfig(nowPlayingConfig.copy(visualizerBackdropEnabled = enabled))
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -284,6 +327,30 @@ fun ViewSettingsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (showAccentPopup) {
+        CustomizerSelectionDialog(
+            title = s.themeAccentLockTitle,
+            onDismiss = { showAccentPopup = false },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeAccentMode.entries.forEach { accent ->
+                    DialogChoiceCard(
+                        title = s.themeAccentLabel(accent),
+                        subtitle = accent.name.replace("_", " "),
+                        selected = accent == nowPlayingConfig.themeAccentMode,
+                        testTag = "accent_lock_option_${accent.name.lowercase()}",
+                        onClick = {
+                            scope.launch {
+                                prefs.updateNowPlayingConfig(nowPlayingConfig.copy(themeAccentMode = accent))
+                            }
+                            showAccentPopup = false
+                        },
+                    )
                 }
             }
         }
@@ -769,6 +836,34 @@ fun QualitySettingsScreen(
                     onCheckedChange = { enabled ->
                         scope.launch {
                             prefs.updateAudioPlaybackConfig(audioPlaybackConfig.copy(smartAutoplayEnabled = enabled))
+                        }
+                    },
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                LyricsSwitchRow(
+                    icon = Icons.Filled.Vibration,
+                    iconTint = Color(0xFFFF9F0A),
+                    title = s.shakeToSkipTitle,
+                    subtitle = s.shakeToSkipDesc,
+                    checked = audioPlaybackConfig.shakeToSkipEnabled,
+                    testTag = "quality_shake_skip_switch",
+                    onCheckedChange = { enabled ->
+                        scope.launch {
+                            prefs.updateAudioPlaybackConfig(audioPlaybackConfig.copy(shakeToSkipEnabled = enabled))
+                        }
+                    },
+                )
+                HorizontalDivider(color = colors.divider, modifier = Modifier.padding(start = 60.dp))
+                LyricsSwitchRow(
+                    icon = Icons.Filled.VolumeUp,
+                    iconTint = Color(0xFF5A9DF8),
+                    title = s.volumeKeySkipTitle,
+                    subtitle = s.volumeKeySkipDesc,
+                    checked = audioPlaybackConfig.volumeKeySkipEnabled,
+                    testTag = "quality_volume_skip_switch",
+                    onCheckedChange = { enabled ->
+                        scope.launch {
+                            prefs.updateAudioPlaybackConfig(audioPlaybackConfig.copy(volumeKeySkipEnabled = enabled))
                         }
                     },
                 )

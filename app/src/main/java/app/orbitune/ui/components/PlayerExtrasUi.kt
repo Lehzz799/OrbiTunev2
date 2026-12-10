@@ -3,8 +3,17 @@ package app.orbitune.ui.components
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode as ComposeRepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.FastForward
@@ -38,6 +48,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -73,8 +84,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
@@ -87,6 +102,7 @@ import androidx.compose.ui.unit.sp
 import app.orbitune.data.model.AudioPlaybackConfig
 import app.orbitune.data.model.LyricsState
 import app.orbitune.data.model.PlaybackEffectPreset
+import app.orbitune.data.model.SongMoment
 import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.i18n.formatLocalized
 import app.orbitune.playback.PlayerUiState
@@ -94,7 +110,11 @@ import app.orbitune.ui.theme.LocalOrbiTuneColors
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,6 +129,7 @@ fun AudioEffectsBottomSheet(
     onToggleAbLoop: () -> Unit,
     onClearAbLoop: () -> Unit,
     onDismiss: () -> Unit,
+    onSetVocalReducerEnabled: (Boolean) -> Unit = {},
 ) {
     val colors = LocalOrbiTuneColors.current
     val s = LocalAppStrings.current
@@ -266,6 +287,23 @@ fun AudioEffectsBottomSheet(
                             Text(s.smartAutoplayDesc, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                         }
                         Switch(checked = audioConfig.smartAutoplayEnabled, onCheckedChange = onSetSmartAutoplayEnabled)
+                    }
+                    HorizontalDivider(color = colors.divider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Mic, contentDescription = null, tint = Color(0xFFFF6482), modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(s.karaokeModeTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Text(s.karaokeModeDesc, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        }
+                        Switch(
+                            checked = audioConfig.vocalReducerEnabled,
+                            onCheckedChange = onSetVocalReducerEnabled,
+                            modifier = Modifier.testTag("karaoke_vocal_cut_switch"),
+                        )
                     }
                 }
             }
@@ -640,3 +678,213 @@ fun DrivingModeOverlay(
         }
     }
 }
+
+@Composable
+fun AmbientMotionSpectrumBackdrop(
+    gradientColors: List<Color>,
+    spectrumBands: List<Float>,
+    isPlaying: Boolean,
+    ambientMotionEnabled: Boolean,
+    visualizerEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (!ambientMotionEnabled && !visualizerEnabled) return
+
+    val c1 = gradientColors.getOrElse(0) { Color(0xFF28559A) }
+    val c2 = gradientColors.getOrElse(1) { Color(0xFF6B9EFF) }
+    val c3 = gradientColors.getOrElse(2) { Color(0xFF152949) }
+
+    val transition = rememberInfiniteTransition(label = "orbitune_ambient_motion")
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 11000, easing = LinearEasing),
+            repeatMode = ComposeRepeatMode.Restart,
+        ),
+        label = "ambient_drift",
+    )
+    val energyRaw = remember(spectrumBands, isPlaying) {
+        if (!isPlaying || spectrumBands.isEmpty()) 0.08f
+        else spectrumBands.take(12).average().toFloat().coerceIn(0.05f, 1f)
+    }
+    val smoothEnergy by animateFloatAsState(
+        targetValue = energyRaw,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        label = "ambient_energy",
+    )
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+
+        if (ambientMotionEnabled) {
+            val motionSpeed = if (isPlaying) 1f else 0.35f
+            val angle = drift * motionSpeed
+            val glowScale = 1f + smoothEnergy * 0.22f
+            val orb1 = Offset(w * (0.28f + 0.18f * cos(angle)), h * (0.22f + 0.10f * sin(angle)))
+            val orb2 = Offset(w * (0.74f + 0.16f * sin(angle * 0.85f)), h * (0.64f + 0.12f * cos(angle * 0.7f)))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(c2.copy(alpha = (0.22f + smoothEnergy * 0.14f).coerceAtMost(0.42f)), Color.Transparent),
+                    center = orb1,
+                    radius = w * 0.65f * glowScale,
+                ),
+                center = orb1,
+                radius = w * 0.65f * glowScale,
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(c1.copy(alpha = 0.24f), c3.copy(alpha = 0.10f), Color.Transparent),
+                    center = orb2,
+                    radius = w * 0.72f * glowScale,
+                ),
+                center = orb2,
+                radius = w * 0.72f * glowScale,
+            )
+        }
+
+        if (visualizerEnabled && w > 0f && h > 0f) {
+            val barCount = 28
+            val barSlot = w / barCount
+            val barW = (barSlot * 0.44f).coerceAtLeast(3f)
+            val maxBarH = h * 0.14f
+            val baseY = h
+
+            // Soft aurora wave mesh at bottom
+            val wavePath = Path().apply {
+                moveTo(0f, baseY)
+                for (i in 0..barCount) {
+                    val norm = i.toFloat() / barCount
+                    val sym = 1f - abs(norm - 0.5f) * 2f
+                    val bandIdx = ((norm * (spectrumBands.size.coerceAtLeast(1) - 1)).roundToInt())
+                        .coerceIn(0, (spectrumBands.size - 1).coerceAtLeast(0))
+                    val lvl = if (isPlaying && spectrumBands.isNotEmpty()) spectrumBands[bandIdx].coerceIn(0.05f, 1f) else 0.08f
+                    val yOff = h - (maxBarH * (0.35f + lvl * 0.85f) * (0.45f + 0.55f * sym))
+                    lineTo(norm * w, yOff)
+                }
+                lineTo(w, baseY)
+                close()
+            }
+            drawPath(
+                path = wavePath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(c2.copy(alpha = 0.20f), Color.Transparent),
+                    startY = baseY - maxBarH,
+                    endY = baseY,
+                ),
+            )
+
+            // Crisp translucent spectrum pillars along the lower horizon
+            for (i in 0 until barCount) {
+                val centerFrac = 1f - abs((i + 0.5f) / barCount - 0.5f) * 1.4f
+                val bandIdx = if (spectrumBands.isNotEmpty()) {
+                    ((i * spectrumBands.size) / barCount).coerceIn(0, spectrumBands.lastIndex)
+                } else 0
+                val amp = if (isPlaying && spectrumBands.isNotEmpty()) {
+                    spectrumBands[bandIdx].coerceIn(0.06f, 1f)
+                } else {
+                    0.07f
+                }
+                val barH = (maxBarH * amp * centerFrac.coerceIn(0.35f, 1f)).coerceAtLeast(6f)
+                val x = i * barSlot + (barSlot - barW) / 2f
+                drawRoundRect(
+                    color = Color.White.copy(alpha = if (isPlaying) 0.13f + amp * 0.12f else 0.06f),
+                    topLeft = Offset(x, baseY - barH),
+                    size = Size(barW, barH),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SongMomentsStrip(
+    moments: List<SongMoment>,
+    currentPositionMs: Long,
+    inkColor: Color,
+    onSeekTo: (Long) -> Unit,
+    onAddMoment: () -> Unit,
+    onDeleteMoment: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val s = LocalAppStrings.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = inkColor.copy(alpha = 0.14f),
+            modifier = Modifier
+                .clip(CircleShape)
+                .border(1.dp, inkColor.copy(alpha = 0.22f), CircleShape)
+                .clickable(onClick = onAddMoment)
+                .testTag("add_song_moment_button"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.BookmarkAdd,
+                    contentDescription = s.momentsAddAction,
+                    tint = inkColor,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = s.momentsAddAction,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = inkColor,
+                )
+            }
+        }
+
+        moments.forEach { moment ->
+            val nearCurrent = abs(currentPositionMs - moment.timestampMs) <= 3_000L
+            Surface(
+                shape = CircleShape,
+                color = if (nearCurrent) inkColor.copy(alpha = 0.26f) else inkColor.copy(alpha = 0.10f),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .border(
+                        width = if (nearCurrent) 1.dp else 0.7.dp,
+                        color = inkColor.copy(alpha = if (nearCurrent) 0.45f else 0.18f),
+                        shape = CircleShape,
+                    )
+                    .clickable { onSeekTo(moment.timestampMs) }
+                    .testTag("song_moment_chip_${moment.id}"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = formatMillis(moment.timestampMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (nearCurrent) FontWeight.Bold else FontWeight.Medium,
+                        color = inkColor,
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = s.momentsDeleteCd,
+                        tint = inkColor.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .clickable { onDeleteMoment(moment.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+

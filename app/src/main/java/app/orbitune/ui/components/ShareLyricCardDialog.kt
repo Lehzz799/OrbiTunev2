@@ -82,6 +82,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+private enum class ShareCardAspect {
+    CARD_4_5,
+    STORY_9_16,
+}
+
 private enum class ShareGlassStyle {
     FROSTED_DARK,
     FROSTED_LIGHT,
@@ -189,6 +194,7 @@ fun ShareLyricCardDialog(
         mutableStateOf(lines.any { !it.translatedText.isNullOrBlank() })
     }
     var selectedStyle by remember { mutableStateOf(ShareGlassStyle.COVER_TINT) }
+    var selectedAspect by remember { mutableStateOf(ShareCardAspect.CARD_4_5) }
     var isExporting by remember { mutableStateOf(false) }
 
     val primaryColor = paletteColors.getOrElse(0) { Color(0xFF1F3B5C) }
@@ -275,6 +281,42 @@ fun ShareLyricCardDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    ShareCardAspect.entries.forEach { aspect ->
+                        val active = aspect == selectedAspect
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    width = if (active) 1.2.dp else 0.8.dp,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable { selectedAspect = aspect }
+                                .testTag("share_aspect_${aspect.name.lowercase()}"),
+                        ) {
+                            Text(
+                                text = if (aspect == ShareCardAspect.CARD_4_5) s.shareAspectCard else s.shareAspectPoster,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Live Preview Card with Glass Frame
@@ -337,18 +379,22 @@ fun ShareLyricCardDialog(
                                 orderedSelected.forEach { line ->
                                     Text(
                                         text = line.text,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = if (selectedAspect == ShareCardAspect.STORY_9_16) {
+                                            MaterialTheme.typography.titleLarge
+                                        } else {
+                                            MaterialTheme.typography.titleMedium
+                                        },
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = cardTextColor,
                                     )
                                     if (includeTranslation && !line.translatedText.isNullOrBlank()) {
                                         Text(
                                             text = line.translatedText,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = cardTextColor.copy(alpha = 0.72f),
+                                            color = cardTextColor.copy(alpha = 0.75f),
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
                                 }
                             }
 
@@ -455,6 +501,7 @@ fun ShareLyricCardDialog(
                                     track = track,
                                     lines = orderedSelected,
                                     includeTranslation = includeTranslation,
+                                    aspect = selectedAspect,
                                     visuals = visuals,
                                     strings = s,
                                 )
@@ -489,46 +536,48 @@ private suspend fun exportAndShareLyricCard(
     track: Track,
     lines: List<LyricLineUi>,
     includeTranslation: Boolean,
+    aspect: ShareCardAspect,
     visuals: ShareCardVisualSpec,
     strings: AppStrings,
 ): Boolean = withContext(Dispatchers.IO) {
     runCatching {
         val coverBitmap = loadBitmapForCard(context, track.thumbnailUrl)
         val width = 1080
-        val outerMargin = 44f
-        val padding = 92f
+        val outerMargin = if (aspect == ShareCardAspect.STORY_9_16) 64f else 44f
+        val padding = 96f
         val inkColor = visuals.inkColor.toArgb()
-        val mutedInk = ColorUtils.setAlphaComponent(inkColor, 185)
+        val mutedInk = ColorUtils.setAlphaComponent(inkColor, 195)
 
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkColor
-            textSize = 54f
+            textSize = if (aspect == ShareCardAspect.STORY_9_16) 64f else 58f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val transPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = mutedInk
-            textSize = 36f
+            textSize = 38f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
 
         val textWidth = (width - padding * 2).toInt()
         val layouts = lines.map { line ->
             val qLayout = StaticLayout.Builder.obtain(line.text, 0, line.text.length, quotePaint, textWidth)
-                .setLineSpacing(6f, 1.15f)
+                .setLineSpacing(8f, 1.16f)
                 .build()
             val tr = line.translatedText?.takeIf { includeTranslation && it.isNotBlank() }
             val tLayout = tr?.let {
                 StaticLayout.Builder.obtain(it, 0, it.length, transPaint, textWidth)
-                    .setLineSpacing(4f, 1.1f)
+                    .setLineSpacing(5f, 1.12f)
                     .build()
             }
             qLayout to tLayout
         }
 
         val lyricsContentHeight = layouts.sumOf { (q, t) ->
-            q.height + (t?.height?.plus(12) ?: 0) + 32
+            q.height + (t?.height?.plus(14) ?: 0) + 38
         }
-        val height = (420 + lyricsContentHeight).coerceIn(780, 1900)
+        val minHeight = if (aspect == ShareCardAspect.STORY_9_16) 1920 else 1350
+        val height = if (aspect == ShareCardAspect.STORY_9_16) 1920 else (460 + lyricsContentHeight).coerceIn(minHeight, 1750)
 
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -543,80 +592,113 @@ private suspend fun exportAndShareLyricCard(
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-        // Inner Frosted Glass Panel + Rim
+        // Centered panel in Story 9:16 or full glass panel in 4:5 Card
+        val panelHeight = (390f + lyricsContentHeight).coerceIn(720f, height - outerMargin * 2f)
+        val panelTop = if (aspect == ShareCardAspect.STORY_9_16) {
+            ((height - panelHeight) / 2f).coerceAtLeast(outerMargin)
+        } else {
+            outerMargin
+        }
+        val panelBottom = if (aspect == ShareCardAspect.STORY_9_16) {
+            (panelTop + panelHeight).coerceAtMost(height - outerMargin)
+        } else {
+            height - outerMargin
+        }
+
         val glassRect = RectF(
             outerMargin,
-            outerMargin,
+            panelTop,
             width - outerMargin,
-            height - outerMargin,
+            panelBottom,
         )
         val glassFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = visuals.glassPanelFill.toArgb()
         }
-        canvas.drawRoundRect(glassRect, 48f, 48f, glassFillPaint)
+        canvas.drawRoundRect(glassRect, 52f, 52f, glassFillPaint)
 
         val glassStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 3f
             color = visuals.glassBorder.toArgb()
         }
-        canvas.drawRoundRect(glassRect, 48f, 48f, glassStrokePaint)
+        canvas.drawRoundRect(glassRect, 52f, 52f, glassStrokePaint)
 
         // Header: Artwork + Title + Artist
-        val artSize = 132f
-        val artRect = RectF(padding, padding, padding + artSize, padding + artSize)
+        val artTop = panelTop + 56f
+        val artSize = 140f
+        val artRect = RectF(padding, artTop, padding + artSize, artTop + artSize)
         if (coverBitmap != null) {
             val save = canvas.save()
             val clipPath = android.graphics.Path().apply {
-                addRoundRect(artRect, 26f, 26f, android.graphics.Path.Direction.CW)
+                addRoundRect(artRect, 28f, 28f, android.graphics.Path.Direction.CW)
             }
             canvas.clipPath(clipPath)
             canvas.drawBitmap(coverBitmap, null, artRect, Paint(Paint.FILTER_BITMAP_FLAG))
             canvas.restoreToCount(save)
         } else {
             val phPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ColorUtils.setAlphaComponent(inkColor, 36) }
-            canvas.drawRoundRect(artRect, 26f, 26f, phPaint)
+            canvas.drawRoundRect(artRect, 28f, 28f, phPaint)
         }
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkColor
-            textSize = 42f
+            textSize = 44f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = mutedInk
-            textSize = 32f
+            textSize = 34f
         }
         val metaX = padding + artSize + 32f
-        canvas.drawText(track.title.take(36), metaX, padding + 58f, titlePaint)
-        canvas.drawText(track.artist.take(40), metaX, padding + 106f, artistPaint)
+        canvas.drawText(track.title.take(34), metaX, artTop + 60f, titlePaint)
+        canvas.drawText(track.artist.take(38), metaX, artTop + 110f, artistPaint)
 
         // Lyrics Body
-        var y = padding + artSize + 76f
+        var y = artTop + artSize + 72f
         layouts.forEach { (qLayout, tLayout) ->
             canvas.save()
             canvas.translate(padding, y)
             qLayout.draw(canvas)
             canvas.restore()
-            y += qLayout.height + 10f
+            y += qLayout.height + 12f
             if (tLayout != null) {
                 canvas.save()
                 canvas.translate(padding, y)
                 tLayout.draw(canvas)
                 canvas.restore()
-                y += tLayout.height + 24f
+                y += tLayout.height + 26f
             } else {
-                y += 18f
+                y += 22f
             }
         }
 
-        // Footer watermark
+        // Footer watermark with OrbiTune dual-crescent emblem
+        val wmY = panelBottom - 54f
+        val emblemPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorUtils.setAlphaComponent(inkColor, 185)
+            style = Paint.Style.FILL
+        }
+        val cx = padding + 18f
+        val cy = wmY - 10f
+        val r = 16f
+        canvas.drawCircle(cx, cy, r * 0.25f, emblemPaint)
+        val crescent = android.graphics.Path().apply {
+            addArc(RectF(cx - r, cy - r, cx + r, cy + r), -40f, 180f)
+        }
+        val strokeEmblem = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorUtils.setAlphaComponent(inkColor, 185)
+            style = Paint.Style.STROKE
+            strokeWidth = 4.2f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawPath(crescent, strokeEmblem)
+
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ColorUtils.setAlphaComponent(inkColor, 155)
-            textSize = 30f
+            color = ColorUtils.setAlphaComponent(inkColor, 175)
+            textSize = 32f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("OrbiTune", padding, height - outerMargin - 42f, brandPaint)
+        canvas.drawText("OrbiTune", padding + 46f, wmY, brandPaint)
 
         shareBitmapAsPng(
             context = context,

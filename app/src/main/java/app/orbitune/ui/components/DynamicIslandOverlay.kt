@@ -12,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -125,7 +126,7 @@ fun IslandPreviewPhoneBox(
  * 2) "Expanded card": full card with interactive Play/Pause, Prev/Next, Progress scrub & Lyrics page.
  */
 @Composable
-fun DynamicIslandAuvalysPreviews(
+fun DynamicIslandOrbiTunePreviews(
     cfg: IslandConfig,
     playerState: PlayerUiState,
     lyricsState: LyricsState,
@@ -136,6 +137,7 @@ fun DynamicIslandAuvalysPreviews(
     modifier: Modifier = Modifier,
     favoriteIds: Set<String> = emptySet(),
     onToggleFavorite: () -> Unit = {},
+    spectrumBands: List<Float> = emptyList(),
 ) {
     val context = LocalContext.current
     val colors = LocalOrbiTuneColors.current
@@ -255,6 +257,12 @@ fun DynamicIslandAuvalysPreviews(
         f.now = SystemClock.uptimeMillis()
         f.playing = isPlaying
         f.eqLevel = if (isPlaying) 1f else 0f
+        if (spectrumBands.isNotEmpty()) {
+            for (i in 0 until 5) {
+                val idx = (i * 3).coerceAtMost(spectrumBands.lastIndex)
+                f.bandLevels[i] = (0.20f + spectrumBands[idx] * 0.80f).coerceIn(0.18f, 1f)
+            }
+        }
         f.title = title
         f.artist = artist
         f.titleArtist = if (artist.isBlank()) title else "$title - $artist"
@@ -310,11 +318,26 @@ fun DynamicIslandAuvalysPreviews(
                 animationSpec = spring(dampingRatio = 0.92f, stiffness = 200f),
                 label = "previewHeight",
             )
+            var swipeAcc by remember { mutableStateOf(0f) }
             IslandPreviewPhoneBox(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(((shown * scale) / density).dp)
                     .pointerInput(Unit) { detectTapGestures { open = !open } }
+                    .pointerInput(open) {
+                        if (!open) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { swipeAcc = 0f },
+                                onHorizontalDrag = { _, dragAmount -> swipeAcc += dragAmount },
+                                onDragEnd = {
+                                    if (swipeAcc <= -56f) onSkipNext()
+                                    else if (swipeAcc >= 56f) onSkipPrevious()
+                                    swipeAcc = 0f
+                                },
+                                onDragCancel = { swipeAcc = 0f },
+                            )
+                        }
+                    }
                     .testTag("dynamic_island_screen_preview"),
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {

@@ -143,3 +143,18 @@ interface ListeningStatDao {
     @Query("DELETE FROM listening_stats")
     suspend fun clearAll()
 }
+
+@Dao
+interface SongMomentDao {
+    @Query("SELECT * FROM song_moments WHERE trackId = :trackId ORDER BY timestampMs ASC")
+    fun observeForTrack(trackId: String): Flow<List<SongMomentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(moment: SongMomentEntity): Long
+
+    @Query("DELETE FROM song_moments WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM song_moments WHERE trackId = :trackId")
+    suspend fun deleteForTrack(trackId: String)
+}

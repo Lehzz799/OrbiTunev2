@@ -6,16 +6,15 @@ import com.lehzz.lyrics.LyricsFormat
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
-import kotlin.math.abs
 
 /**
- * Ported & unified Kordex lyrics parser supporting:
- * - Apple Music / BetterLyrics TTML (word timings, multi-singer duet agents)
- * - QQ Music QRC `[start,dur]word(start,dur)`
+ * Unified OrbiTune synced lyrics parser supporting:
+ * - Timed XML/TTML lyrics (word timings, multi-singer duet agents)
+ * - Word-timed QRC `[start,dur]word(start,dur)`
  * - Enhanced LRC `<mm:ss.xx>` word-by-word & Standard LRC
  * - Automatic intro, mid-song (>6.5s), and outro instrumental break insertion
  */
-object KordexLyricsParser {
+object OrbiTuneLyricsParser {
 
     private const val INTRO_THRESHOLD_MS = 4_000L
     private const val MID_BREAK_THRESHOLD_MS = 6_500L
@@ -89,7 +88,6 @@ object KordexLyricsParser {
 
         val result = mutableListOf<LyricLineUi>()
 
-        // 1. Intro instrumental break if vocals enter after >= 4.0s
         val first = vocalLines.first()
         if (first.startMs >= INTRO_THRESHOLD_MS) {
             result.add(
@@ -102,7 +100,6 @@ object KordexLyricsParser {
             )
         }
 
-        // 2. Vocal lines + Mid-song instrumental breaks (> 6.5s silent vocal gap)
         vocalLines.forEachIndexed { index, current ->
             val next = vocalLines.getOrNull(index + 1)
             val estimatedEnd = when {
@@ -133,7 +130,6 @@ object KordexLyricsParser {
             }
         }
 
-        // 3. Outro instrumental break
         if (songDurationMs > 0L) {
             val lastVocal = result.lastOrNull { !it.isInstrumental }
             if (lastVocal != null) {
@@ -278,7 +274,7 @@ object KordexLyricsParser {
             parser.setInput(StringReader(ttml))
 
             val results = mutableListOf<LyricLineUi>()
-            val agentMap = LinkedHashMap<String, String>() // agentId -> display name
+            val agentMap = LinkedHashMap<String, String>()
 
             var eventType = parser.eventType
             var insideP = false
@@ -413,9 +409,6 @@ object KordexLyricsParser {
         }
     }
 
-    /**
-     * Computes word-fill fraction [0f..1f] for a lyric line cleanly without allocations.
-     */
     fun computeWordProgress(
         word: LyricsFormat.WordTiming,
         nextWordStartMs: Long,
@@ -427,10 +420,6 @@ object KordexLyricsParser {
         return ((posMs - word.startMs).toFloat() / (endMs - word.startMs).toFloat()).coerceIn(0f, 1f)
     }
 
-    /**
-     * Picks active line index matching playback position + sync offset cleanly.
-     * Supports instrumental break entries (only active inside `[startMs, endMs)`).
-     */
     fun findActiveLineIndex(lines: List<LyricLineUi>, adjustedPosMs: Long): Int {
         if (lines.isEmpty()) return -1
         for (i in lines.indices.reversed()) {
@@ -438,7 +427,6 @@ object KordexLyricsParser {
             if (line.isInstrumental) {
                 if (adjustedPosMs in line.startMs until line.endMs) return i
             } else if (line.startMs <= adjustedPosMs) {
-                // Prefer non-instrumental vocal line unless we are strictly inside an instrumental break after it
                 val nextBreak = lines.getOrNull(i + 1)?.takeIf { it.isInstrumental }
                 if (nextBreak != null && adjustedPosMs in nextBreak.startMs until nextBreak.endMs) {
                     return i + 1

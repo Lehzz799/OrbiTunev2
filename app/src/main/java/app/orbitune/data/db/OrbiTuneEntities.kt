@@ -189,3 +189,23 @@ data class PlaylistSummaryRow(
     val trackCount: Int,
     val coverUrl: String?,
 )
+
+@Entity(
+    tableName = "song_moments",
+    indices = [Index("trackId")],
+)
+data class SongMomentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: String,
+    val timestampMs: Long,
+    val label: String,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    fun toModel(): app.orbitune.data.model.SongMoment = app.orbitune.data.model.SongMoment(
+        id = id,
+        trackId = trackId,
+        timestampMs = timestampMs,
+        label = label,
+        createdAt = createdAt,
+    )
+}

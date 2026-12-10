@@ -30,8 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
@@ -82,6 +84,7 @@ import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.i18n.formatLocalized
 import app.orbitune.playback.PlayerUiState
+import app.orbitune.ui.components.AmbientMotionSpectrumBackdrop
 import app.orbitune.ui.components.MinimalTransportRow
 import app.orbitune.ui.components.PlayerBottomActionBar
 import app.orbitune.ui.components.PlayerVolumeBar
@@ -120,6 +123,7 @@ fun FullLyricsScreen(
     onOpenAudioEffects: () -> Unit = {},
     onOpenDrivingMode: () -> Unit = {},
     onOpenLockScreenMode: () -> Unit = {},
+    onToggleVocalReducer: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val s = LocalAppStrings.current
@@ -134,6 +138,7 @@ fun FullLyricsScreen(
     }
 
     var showSyncPopup by remember { mutableStateOf(false) }
+    var showTypographyBar by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
     var shareMenuExpanded by remember { mutableStateOf(false) }
@@ -144,6 +149,7 @@ fun FullLyricsScreen(
         nowPlayingConfig.lyricsZenAutoHide,
         playerState.isPlaying,
         showSyncPopup,
+        showTypographyBar,
         showSearchDialog,
         moreExpanded,
         shareMenuExpanded,
@@ -152,7 +158,7 @@ fun FullLyricsScreen(
             showControls = true
             return@LaunchedEffect
         }
-        val dialogOrMenuOpen = showSyncPopup || showSearchDialog || moreExpanded || shareMenuExpanded
+        val dialogOrMenuOpen = showSyncPopup || showTypographyBar || showSearchDialog || moreExpanded || shareMenuExpanded
         if (showControls && playerState.isPlaying && !dialogOrMenuOpen) {
             delay(4_500L)
             showControls = false
@@ -189,6 +195,13 @@ fun FullLyricsScreen(
             .windowInsetsPadding(WindowInsets.systemBars)
             .testTag("full_lyrics_screen"),
     ) {
+        AmbientMotionSpectrumBackdrop(
+            gradientColors = listOf(c1, c2, c3),
+            spectrumBands = spectrumBands,
+            isPlaying = playerState.isPlaying,
+            ambientMotionEnabled = nowPlayingConfig.ambientMotionEnabled,
+            visualizerEnabled = nowPlayingConfig.visualizerBackdropEnabled,
+        )
         Column(modifier = Modifier.fillMaxSize()) {
             if (lyricsState.isTranslating || lyricsState.isSearchingManual) {
                 LinearProgressIndicator(
@@ -200,90 +213,194 @@ fun FullLyricsScreen(
                 )
             }
 
-            // Compact Kordex Top Utility Bar (Lyrics source + Engine switcher + Manual Search)
+            // Compact OrbiTune Top Utility Bar (Lyrics source + Engine switcher + Quick Typography + Karaoke + Search)
             AnimatedVisibility(
                 visible = showControls,
                 enter = fadeIn(tween(240)) + expandVertically(tween(240)),
                 exit = fadeOut(tween(240)) + shrinkVertically(tween(240)),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    val sourceLabel = lyricsState.providerName
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { formatLocalized(s.lyricsSourceFmt, it) }
-                        ?: s.lyricsLabel
-                    Surface(
-                        shape = CircleShape,
-                        color = inkColor.copy(alpha = 0.10f),
-                        modifier = Modifier.testTag("lyrics_source_chip"),
-                    ) {
-                        Text(
-                            text = sourceLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = subInkColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        val sourceLabel = lyricsState.providerName
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { formatLocalized(s.lyricsSourceFmt, it) }
+                            ?: s.lyricsLabel
                         Surface(
                             shape = CircleShape,
                             color = inkColor.copy(alpha = 0.10f),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    val entries = LyricsRenderEngine.entries
-                                    val next = entries[(entries.indexOf(nowPlayingConfig.lyricsRenderEngine) + 1) % entries.size]
-                                    onUpdateConfig(nowPlayingConfig.copy(lyricsRenderEngine = next))
-                                }
-                                .testTag("lyrics_engine_cycle_chip"),
+                            modifier = Modifier.weight(1f, fill = false).testTag("lyrics_source_chip"),
                         ) {
-                            Row(
+                            Text(
+                                text = sourceLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = subInkColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = inkColor.copy(alpha = 0.10f),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        val entries = LyricsRenderEngine.entries
+                                        val next = entries[(entries.indexOf(nowPlayingConfig.lyricsRenderEngine) + 1) % entries.size]
+                                        onUpdateConfig(nowPlayingConfig.copy(lyricsRenderEngine = next))
+                                    }
+                                    .testTag("lyrics_engine_cycle_chip"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = s.lyricsEngineTitle,
+                                        tint = inkColor.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = s.lyricsRenderEngineLabel(nowPlayingConfig.lyricsRenderEngine),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = inkColor.copy(alpha = 0.90f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = onToggleVocalReducer,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (playerState.vocalReducerEnabled) inkColor.copy(alpha = 0.28f)
+                                        else inkColor.copy(alpha = 0.10f),
+                                    )
+                                    .testTag("lyrics_karaoke_toggle_button"),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = s.lyricsEngineTitle,
-                                    tint = inkColor.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(14.dp),
+                                    imageVector = Icons.Filled.Mic,
+                                    contentDescription = s.karaokeModeTitle,
+                                    tint = if (playerState.vocalReducerEnabled) inkColor else inkColor.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(17.dp),
                                 )
-                                Text(
-                                    text = s.lyricsRenderEngineLabel(nowPlayingConfig.lyricsRenderEngine),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = inkColor.copy(alpha = 0.90f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            }
+
+                            IconButton(
+                                onClick = { showTypographyBar = !showTypographyBar },
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (showTypographyBar) inkColor.copy(alpha = 0.28f)
+                                        else inkColor.copy(alpha = 0.10f),
+                                    )
+                                    .testTag("lyrics_quick_typography_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FormatSize,
+                                    contentDescription = s.lyricTextSizeTitle,
+                                    tint = inkColor.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { showSearchDialog = true },
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(inkColor.copy(alpha = 0.10f))
+                                    .testTag("lyrics_manual_search_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = s.searchLyricsAction,
+                                    tint = inkColor.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(17.dp),
                                 )
                             }
                         }
+                    }
 
-                        IconButton(
-                            onClick = { showSearchDialog = true },
+                    AnimatedVisibility(visible = showTypographyBar) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = inkColor.copy(alpha = 0.12f),
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(inkColor.copy(alpha = 0.10f))
-                                .testTag("lyrics_manual_search_button"),
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 4.dp)
+                                .testTag("lyrics_quick_typography_panel"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = s.searchLyricsAction,
-                                tint = inkColor.copy(alpha = 0.88f),
-                                modifier = Modifier.size(17.dp),
-                            )
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = s.lyricTextSizeTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = inkColor,
+                                    )
+                                    Text(
+                                        text = "${(nowPlayingConfig.lyricTextScale * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = subInkColor,
+                                    )
+                                }
+                                Slider(
+                                    value = nowPlayingConfig.lyricTextScale,
+                                    onValueChange = {
+                                        onUpdateConfig(nowPlayingConfig.copy(lyricTextScale = it.coerceIn(0.80f, 1.45f)))
+                                    },
+                                    valueRange = 0.80f..1.45f,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = s.textWeightTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = inkColor,
+                                    )
+                                    Text(
+                                        text = "${nowPlayingConfig.fontWeightLevel}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = subInkColor,
+                                    )
+                                }
+                                Slider(
+                                    value = nowPlayingConfig.fontWeightLevel.toFloat(),
+                                    onValueChange = {
+                                        val snapped = ((it / 100f).roundToLong() * 100).toInt().coerceIn(300, 800)
+                                        onUpdateConfig(nowPlayingConfig.copy(fontWeightLevel = snapped))
+                                    },
+                                    valueRange = 300f..800f,
+                                    steps = 4,
+                                )
+                            }
                         }
                     }
                 }

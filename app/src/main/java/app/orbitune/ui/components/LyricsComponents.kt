@@ -134,7 +134,7 @@ import app.orbitune.data.model.LyricsState
 import app.orbitune.data.model.RepeatMode
 import app.orbitune.i18n.LocalAppStrings
 import app.orbitune.i18n.formatLocalized
-import app.orbitune.lyrics.KordexLyricsParser
+import app.orbitune.lyrics.OrbiTuneLyricsParser
 import app.orbitune.playback.PlayerUiState
 import app.orbitune.ui.theme.SilverBlueGlow
 import kotlinx.coroutines.delay
@@ -248,8 +248,8 @@ fun OrbiTuneInstrumentalLogoMark(
 }
 
 /**
- * Animated OrbiTune instrumental interlude card shown inside the lyrics list ONLY while
- * vocals are paused in a silent break. Vanishes smoothly as soon as vocal lyrics start!
+ * Animated OrbiTune instrumental interlude logo centered cleanly inside the lyrics list
+ * while vocals are paused in a silent break. Disappears smoothly once vocals start.
  */
 @Composable
 private fun OrbiTuneInstrumentalBreakRow(
@@ -258,7 +258,7 @@ private fun OrbiTuneInstrumentalBreakRow(
     isPlaying: Boolean,
     currentPosMs: Long,
     primaryInk: Color,
-    alignment: Alignment.Horizontal,
+    compactMode: Boolean,
     onClick: () -> Unit,
 ) {
     val s = LocalAppStrings.current
@@ -267,52 +267,35 @@ private fun OrbiTuneInstrumentalBreakRow(
 
     AnimatedVisibility(
         visible = isActive,
-        enter = fadeIn(tween(320, easing = FastOutSlowInEasing)) +
-            expandVertically(tween(340, easing = FastOutSlowInEasing)),
-        exit = fadeOut(tween(260, easing = FastOutSlowInEasing)) +
-            shrinkVertically(tween(280, easing = FastOutSlowInEasing)),
+        enter = fadeIn(tween(340, easing = FastOutSlowInEasing)) +
+            expandVertically(tween(360, easing = FastOutSlowInEasing)) +
+            scaleIn(tween(340), initialScale = 0.86f),
+        exit = fadeOut(tween(240, easing = FastOutSlowInEasing)) +
+            shrinkVertically(tween(260, easing = FastOutSlowInEasing)) +
+            scaleOut(tween(220), targetScale = 0.88f),
         label = "orbitune_instrumental_break",
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(vertical = if (compactMode) 12.dp else 22.dp)
                 .semantics { contentDescription = s.instrumentalBreakCd }
+                .clickable(onClick = onClick)
                 .testTag("lyrics_instrumental_orbitune_logo"),
-            contentAlignment = when (alignment) {
-                Alignment.End -> Alignment.CenterEnd
-                Alignment.CenterHorizontally -> Alignment.Center
-                else -> Alignment.CenterStart
-            },
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(primaryInk.copy(alpha = 0.09f))
-                    .border(1.dp, primaryInk.copy(alpha = 0.16f), RoundedCornerShape(50))
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OrbiTuneInstrumentalLogoMark(
-                    fillFraction = progress,
-                    tint = primaryInk,
-                    isAnimating = isPlaying,
-                    size = 26.dp,
-                )
-                Text(
-                    text = s.instrumentalBreakCd,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = primaryInk.copy(alpha = 0.78f),
-                )
-            }
+            OrbiTuneInstrumentalLogoMark(
+                fillFraction = progress,
+                tint = primaryInk,
+                isAnimating = isPlaying,
+                size = if (compactMode) 56.dp else 82.dp,
+            )
         }
     }
 }
 
 /**
- * Animated Kordex-style duet vocalist indicator pill showing active singer (Vokal 1 / Vokal 2).
+ * Animated duet vocalist indicator pill showing active singer (Vokal 1 / Vokal 2).
  */
 @Composable
 private fun LyricsSingerCuePill(
@@ -447,24 +430,15 @@ fun SingleLineSyncedLyricText(
             }
 
             activeLine != null && activeLine.isInstrumental -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
                 ) {
                     OrbiTuneInstrumentalLogoMark(
-                        fillFraction = 0.85f,
+                        fillFraction = 0.88f,
                         tint = inkPrimary,
                         isAnimating = true,
-                        size = 18.dp,
-                    )
-                    Text(
-                        text = s.instrumentalBreakCd,
-                        fontFamily = fontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = (13.5f * lyricTextScale).sp,
-                        color = inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        size = 24.dp,
                     )
                 }
             }
@@ -537,11 +511,11 @@ fun SingleLineSyncedLyricText(
 }
 
 /**
- * Multi-engine synced lyrics panel powered by Kordex rendering styles:
- * - CLASSIC: Apple Music smooth line/word fade + spring scale
+ * Multi-engine synced lyrics panel powered by OrbiTune rendering styles:
+ * - CLASSIC: Smooth line/word fade + spring scale
  * - V2_WORD_BY_WORD: Expressive per-word sweep gradient fill + distance fade/blur + duet alignment
- * - ENHANCED_GLOW: Spotlight glow card halo behind active lyric + sweeping word aura
- * - OrbiTune instrumental break logo mark that automatically hides once vocals resume
+ * - ENHANCED_GLOW: Spotlight glow halo behind active lyric + sweeping word aura
+ * - Centered OrbiTune instrumental break logo mark that automatically hides once vocals resume
  */
 @Composable
 fun SyncedLyricsPanel(
@@ -616,9 +590,9 @@ fun SyncedLyricsPanel(
     }
 
     val scaleClamped = lyricTextScale.coerceIn(0.75f, 1.45f)
-    val baseFontSize = (if (compactMode) 18.5f else 23.0f) * scaleClamped
+    val baseFontSize = (if (compactMode) 21.5f else 29.0f) * scaleClamped
     val primaryInk = if (isLightBackdrop) Color(0xFF14161B) else Color.White
-    val inactiveInk = if (isLightBackdrop) Color(0xFF14161B).copy(alpha = 0.40f) else Color.White.copy(alpha = 0.42f)
+    val inactiveInk = if (isLightBackdrop) Color(0xFF14161B).copy(alpha = 0.38f) else Color.White.copy(alpha = 0.40f)
 
     val activeLine = lyricsState.lines.getOrNull(lyricsState.activeLineIndex)
     val activeSingerRaw = activeLine
@@ -688,7 +662,7 @@ fun SyncedLyricsPanel(
                             top = if (compactMode) 16.dp else 24.dp,
                             bottom = bottomInsetPadding + 32.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(if (compactMode) 14.dp else 22.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compactMode) 16.dp else 26.dp),
                     ) {
                         itemsIndexed(lyricsState.lines, key = { idx, line -> "ly_${idx}_${line.startMs}_${line.isInstrumental}" }) { idx, line ->
                             val isActive = idx == lyricsState.activeLineIndex
@@ -705,7 +679,7 @@ fun SyncedLyricsPanel(
                                     isPlaying = isPlaying,
                                     currentPosMs = adjustedPosMs,
                                     primaryInk = primaryInk,
-                                    alignment = lineAlign,
+                                    compactMode = compactMode,
                                     onClick = { onSeekTo(line.startMs) },
                                 )
                             } else {
@@ -826,9 +800,9 @@ private fun SyncedLyricLineItem(
     onClick: () -> Unit,
 ) {
     val targetScale = when (renderEngine) {
-        LyricsRenderEngine.CLASSIC -> if (isActive) 1.045f else 0.985f
-        LyricsRenderEngine.V2_WORD_BY_WORD -> if (isActive) 1.055f else 0.975f
-        LyricsRenderEngine.ENHANCED_GLOW -> if (isActive) 1.075f else 0.965f
+        LyricsRenderEngine.CLASSIC -> if (isActive) 1.07f else 0.975f
+        LyricsRenderEngine.V2_WORD_BY_WORD -> if (isActive) 1.09f else 0.965f
+        LyricsRenderEngine.ENHANCED_GLOW -> if (isActive) 1.11f else 0.955f
     }
     val activeScale by animateFloatAsState(
         targetValue = targetScale,
@@ -897,7 +871,10 @@ private fun SyncedLyricLineItem(
         Alignment.CenterHorizontally -> TextAlign.Center
         else -> TextAlign.Start
     }
-    val lineHeightSp: TextUnit = (baseFontSizeSp * 1.24f).sp
+    val lineHeightSp: TextUnit = (baseFontSizeSp * 1.28f).sp
+    val activeFontWeight = remember(fontWeight) {
+        FontWeight((fontWeight.weight + 150).coerceIn(700, 900))
+    }
 
     val enhancedPillBg = if (isActive && renderEngine == LyricsRenderEngine.ENHANCED_GLOW) {
         primaryInk.copy(alpha = if (isLightBackdrop) 0.08f else 0.11f)
@@ -933,19 +910,19 @@ private fun SyncedLyricLineItem(
                         withStyle(
                             SpanStyle(
                                 color = if (isLit) primaryInk else inactiveInk,
-                                fontWeight = fontWeight,
+                                fontWeight = if (isLit) activeFontWeight else fontWeight,
                                 shadow = if (isLit) glowShadow else null,
                             ),
                         ) {
                             append(word.text)
                         }
                     } else {
-                        val progress = KordexLyricsParser.computeWordProgress(word, nextStart, adjustedPosMs)
+                        val progress = OrbiTuneLyricsParser.computeWordProgress(word, nextStart, adjustedPosMs)
                         val wordColor = lerp(inactiveInk, primaryInk, progress)
                         withStyle(
                             SpanStyle(
                                 color = wordColor,
-                                fontWeight = fontWeight,
+                                fontWeight = if (progress > 0.25f) activeFontWeight else fontWeight,
                                 shadow = if (progress > 0.12f) glowShadow else null,
                             ),
                         ) {
@@ -967,7 +944,7 @@ private fun SyncedLyricLineItem(
                 text = line.text,
                 style = TextStyle(
                     fontFamily = fontFamily,
-                    fontWeight = if (isActive) fontWeight else FontWeight.SemiBold,
+                    fontWeight = if (isActive) activeFontWeight else FontWeight.SemiBold,
                     fontSize = baseFontSizeSp.sp,
                     lineHeight = lineHeightSp,
                     color = animatedNonWordColor,

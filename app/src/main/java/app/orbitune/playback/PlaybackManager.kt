@@ -34,7 +34,7 @@ import app.orbitune.data.model.toTrack
 import app.orbitune.data.prefs.OrbiTunePreferences
 import app.orbitune.i18n.AppStrings
 import app.orbitune.i18n.IndonesianStrings
-import app.orbitune.lyrics.KordexLyricsParser
+import app.orbitune.lyrics.OrbiTuneLyricsParser
 import app.orbitune.widget.OrbiTuneWidgetProvider
 import coil.ImageLoader
 import coil.request.ImageRequest
@@ -82,6 +82,9 @@ data class PlayerUiState(
     val spatial8dEnabled: Boolean = false,
     val effectPreset: PlaybackEffectPreset = PlaybackEffectPreset.NORMAL,
     val smartAutoplayEnabled: Boolean = true,
+    val vocalReducerEnabled: Boolean = false,
+    val shakeToSkipEnabled: Boolean = false,
+    val volumeKeySkipEnabled: Boolean = false,
 )
 
 class PlaybackManager(
@@ -204,6 +207,7 @@ class PlaybackManager(
                 audioEffects?.setNormalizationEnabled(cfg.volumeNormalization)
                 audioEffects?.setReverbEnabled(cfg.reverbEnabled)
                 spectrumProcessor.spatial8dEnabled = cfg.spatial8dEnabled
+                spectrumProcessor.vocalReducerEnabled = cfg.vocalReducerEnabled
                 val safeSpeed = cfg.playbackSpeed.coerceIn(0.5f, 2.0f)
                 val safePitch = cfg.playbackPitch.coerceIn(0.5f, 2.0f)
                 mediaController?.setPlaybackParameters(PlaybackParameters(safeSpeed, safePitch))
@@ -215,6 +219,9 @@ class PlaybackManager(
                         spatial8dEnabled = cfg.spatial8dEnabled,
                         effectPreset = cfg.effectPreset,
                         smartAutoplayEnabled = cfg.smartAutoplayEnabled,
+                        vocalReducerEnabled = cfg.vocalReducerEnabled,
+                        shakeToSkipEnabled = cfg.shakeToSkipEnabled,
+                        volumeKeySkipEnabled = cfg.volumeKeySkipEnabled,
                     )
                 }
                 if (cfg.crossfadeSec == 0) {
@@ -837,6 +844,51 @@ class PlaybackManager(
         }
     }
 
+    fun setVocalReducerEnabled(enabled: Boolean) {
+        scope.launch {
+            prefs.updateAudioPlaybackConfig(
+                latestAudioConfig.copy(vocalReducerEnabled = enabled),
+            )
+        }
+    }
+
+    fun setShakeToSkipEnabled(enabled: Boolean) {
+        scope.launch {
+            prefs.updateAudioPlaybackConfig(
+                latestAudioConfig.copy(shakeToSkipEnabled = enabled),
+            )
+        }
+    }
+
+    fun setVolumeKeySkipEnabled(enabled: Boolean) {
+        scope.launch {
+            prefs.updateAudioPlaybackConfig(
+                latestAudioConfig.copy(volumeKeySkipEnabled = enabled),
+            )
+        }
+    }
+
+    fun addMomentAtCurrentPosition(label: String? = null) {
+        val track = _playerState.value.currentTrack ?: return
+        val posMs = mediaController?.currentPosition?.coerceAtLeast(0L) ?: _playerState.value.positionMs
+        val totalSec = (posMs / 1000L).coerceAtLeast(0L)
+        val formattedTime = "${totalSec / 60L}:${(totalSec % 60L).toString().padStart(2, '0')}"
+        val resolvedLabel = label?.trim().takeUnless { it.isNullOrBlank() } ?: formattedTime
+        scope.launch {
+            libraryRepository.addSongMoment(
+                trackId = track.id,
+                timestampMs = posMs,
+                label = resolvedLabel,
+            )
+        }
+    }
+
+    fun deleteSongMoment(momentId: Long) {
+        scope.launch {
+            libraryRepository.deleteSongMoment(momentId)
+        }
+    }
+
     fun toggleAbLoopPoint() {
         val pos = mediaController?.currentPosition?.coerceAtLeast(0L) ?: _playerState.value.positionMs
         _playerState.update { st ->
@@ -1204,7 +1256,7 @@ class PlaybackManager(
         durationMs: Long,
         providerName: String?,
     ) {
-        val bundle = KordexLyricsParser.parseToOrbiTuneLines(rawLyrics, durationMs)
+        val bundle = OrbiTuneLyricsParser.parseToOrbiTuneLines(rawLyrics, durationMs)
         if (bundle.lines.isEmpty()) {
             _lyricsState.value = LyricsState(
                 trackId = trackId,
@@ -1300,7 +1352,7 @@ class PlaybackManager(
         if (lines.isEmpty()) return
 
         val adjustedPosMs = (positionMs + latestNpConfig.lyricsSyncOffsetMs).coerceAtLeast(0L)
-        val lineIdx = KordexLyricsParser.findActiveLineIndex(lines, adjustedPosMs)
+        val lineIdx = OrbiTuneLyricsParser.findActiveLineIndex(lines, adjustedPosMs)
 
         var wordIdx = -1
         if (lineIdx >= 0 && !lines[lineIdx].isInstrumental) {

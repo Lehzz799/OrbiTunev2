@@ -19,13 +19,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +68,7 @@ import app.orbitune.ui.components.YTItemCarouselCard
 import app.orbitune.ui.theme.LocalOrbiTuneColors
 import app.orbitune.ui.theme.SilverBlueGlow
 import coil.compose.AsyncImage
+import com.maxrave.kotlinytmusicscraper.YouTube
 import com.maxrave.kotlinytmusicscraper.models.AlbumItem
 import com.maxrave.kotlinytmusicscraper.models.ArtistItem
 import com.maxrave.kotlinytmusicscraper.models.BrowseEndpoint
@@ -89,6 +97,7 @@ fun HomeScreen(
     var homeFeed by remember { mutableStateOf<HomeFeed?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var showRadioBuilder by remember { mutableStateOf(false) }
+    var loadingVibeKey by remember { mutableStateOf<String?>(null) }
 
     fun reload() {
         scope.launch {
@@ -244,6 +253,87 @@ fun HomeScreen(
                         contentDescription = s.radioBuilderOpenCd,
                         tint = colors.accent,
                     )
+                }
+            }
+        }
+
+        // Quick Vibe / Mood Mix Chips
+        item {
+            val vibes = remember(s) {
+                listOf(
+                    Triple("chill", s.vibeChill, Icons.Filled.Spa to "chill lofi indie acoustic hits"),
+                    Triple("latenight", s.vibeLateNight, Icons.Filled.NightsStay to "late night r&b slow jams"),
+                    Triple("hype", s.vibeHype, Icons.Filled.Bolt to "upbeat pop dance hype hits"),
+                    Triple("focus", s.vibeFocus, Icons.Filled.CenterFocusStrong to "deep focus instrumental study beats"),
+                    Triple("workout", s.vibeWorkout, Icons.Filled.FitnessCenter to "workout gym energy cardio hits"),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = s.vibeQuickTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(vibes, key = { it.first }) { (key, label, iconAndQuery) ->
+                        val (icon, query) = iconAndQuery
+                        val busy = loadingVibeKey == key
+                        Surface(
+                            shape = CircleShape,
+                            color = if (busy) colors.accentSoft else colors.surface,
+                            modifier = Modifier
+                                .border(
+                                    width = 1.dp,
+                                    color = if (busy) colors.accent else colors.divider,
+                                    shape = CircleShape,
+                                )
+                                .clip(CircleShape)
+                                .clickable(enabled = loadingVibeKey == null) {
+                                    loadingVibeKey = key
+                                    scope.launch {
+                                        val res = ytManager.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
+                                        val tracks = res?.items.orEmpty().mapNotNull { it.toTrackOrNull() }
+                                        loadingVibeKey = null
+                                        if (tracks.isNotEmpty()) {
+                                            onPlayQueue(tracks.shuffled().take(20), 0)
+                                        }
+                                    }
+                                }
+                                .testTag("home_vibe_$key"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = colors.accent,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

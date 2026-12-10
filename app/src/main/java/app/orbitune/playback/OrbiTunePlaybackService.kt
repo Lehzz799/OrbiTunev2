@@ -56,6 +56,7 @@ class OrbiTunePlaybackService : MediaSessionService() {
     private var lockScreenFullModeEnabled: Boolean = false
 
     private var screenOnReceiver: BroadcastReceiver? = null
+    private var shakeDetector: ShakeDetector? = null
     private val sessionListeners = CopyOnWriteArrayList<Player.Listener>()
 
     @OptIn(UnstableApi::class)
@@ -267,6 +268,11 @@ class OrbiTunePlaybackService : MediaSessionService() {
         setMediaNotificationProvider(notificationProvider)
 
         if (app != null && app.isInitialized) {
+            shakeDetector = ShakeDetector(this) {
+                if (app.isInitialized && app.playbackManager.playerState.value.isPlaying) {
+                    app.playbackManager.skipNext()
+                }
+            }
             observeNotificationAndLockScreenState(app)
             registerLockScreenWakeReceiver(app)
         }
@@ -319,6 +325,17 @@ class OrbiTunePlaybackService : MediaSessionService() {
                 if (player.repeatMode != exoRepeat) {
                     player.repeatMode = exoRepeat
                 }
+            }
+        }
+
+        serviceScope.launch {
+            combine(
+                app.playbackManager.playerState,
+                app.prefs.audioPlaybackConfig,
+            ) { ps, cfg ->
+                ps.isPlaying && cfg.shakeToSkipEnabled
+            }.collect { active ->
+                if (active) shakeDetector?.start() else shakeDetector?.stop()
             }
         }
 
@@ -443,6 +460,8 @@ class OrbiTunePlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        shakeDetector?.stop()
+        shakeDetector = null
         screenOnReceiver?.let { runCatching { unregisterReceiver(it) } }
         screenOnReceiver = null
         serviceScope.cancel()

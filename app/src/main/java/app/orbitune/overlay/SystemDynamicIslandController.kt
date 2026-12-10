@@ -679,6 +679,12 @@ class SystemDynamicIslandController(
         } else {
             (frame.eqLevel - dt / 450f).coerceAtLeast(0f)
         }
+        val rawBands = playbackManager.spectrumProcessor.spectrumFlow.value
+        for (i in 0 until 5) {
+            val idx = (i * 3).coerceAtMost(rawBands.lastIndex.coerceAtLeast(0))
+            val energy = rawBands.getOrNull(idx) ?: 0f
+            frame.bandLevels[i] = (0.20f + energy * 0.80f).coerceIn(0.18f, 1f)
+        }
         frame.colors = currentColors(now)
         frame.liquidMix = if (frame.liquidPill == null) {
             1f
@@ -1012,6 +1018,10 @@ class SystemDynamicIslandController(
                     longPressed -> {}
                     moved && -dy >= app.resources.displayMetrics.density * 20 && abs(dy) > abs(dx) ->
                         dismissUntilNextSong()
+                    moved && abs(dx) >= app.resources.displayMetrics.density * 32 && abs(dx) > abs(dy) * 1.25f -> {
+                        haptic(v, HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (dx < 0f) playbackManager.skipNext() else playbackManager.skipPrevious()
+                    }
                     !moved -> onPillTap(v)
                 }
                 dragging = false

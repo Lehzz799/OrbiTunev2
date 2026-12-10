@@ -148,11 +148,27 @@ enum class PlaybackEffectPreset {
     CUSTOM,
 }
 
+enum class ThemeAccentMode {
+    DYNAMIC_COVER,
+    LIQUID_SILVER,
+    MIDNIGHT_ORBIT,
+    NEON_AURORA,
+}
+
+@Serializable
+data class SongMoment(
+    val id: Long = 0L,
+    val trackId: String,
+    val timestampMs: Long,
+    val label: String,
+    val createdAt: Long = 0L,
+)
+
 @Serializable
 data class NowPlayingConfig(
     val seekBarStyle: SeekBarStyle = SeekBarStyle.CLASSIC_CAPSULE,
     val fontPreset: PlayerFontPreset = PlayerFontPreset.SYSTEM_DEFAULT,
-    val fontWeightLevel: Int = 600,
+    val fontWeightLevel: Int = 700,
     val customFontPath: String? = null,
     val customFontName: String? = null,
     val landscapeLyricsSide: LandscapeLyricsSide = LandscapeLyricsSide.RIGHT,
@@ -168,6 +184,9 @@ data class NowPlayingConfig(
     val nowPlayingCoverStyle: NowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
     val lyricsRenderEngine: LyricsRenderEngine = LyricsRenderEngine.V2_WORD_BY_WORD,
     val lyricsZenAutoHide: Boolean = true,
+    val ambientMotionEnabled: Boolean = true,
+    val visualizerBackdropEnabled: Boolean = true,
+    val themeAccentMode: ThemeAccentMode = ThemeAccentMode.DYNAMIC_COVER,
 )
 
 @Serializable
@@ -182,6 +201,9 @@ data class AudioPlaybackConfig(
     val reverbEnabled: Boolean = false,
     val spatial8dEnabled: Boolean = false,
     val effectPreset: PlaybackEffectPreset = PlaybackEffectPreset.NORMAL,
+    val vocalReducerEnabled: Boolean = false,
+    val shakeToSkipEnabled: Boolean = false,
+    val volumeKeySkipEnabled: Boolean = false,
 )
 
 data class HomeShelf(

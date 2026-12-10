@@ -1,7 +1,9 @@
 package app.orbitune
 
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -93,6 +95,7 @@ import com.maxrave.kotlinytmusicscraper.YouTube
 import com.maxrave.kotlinytmusicscraper.models.AlbumItem
 import com.maxrave.kotlinytmusicscraper.models.ArtistItem
 import com.maxrave.kotlinytmusicscraper.models.BrowseEndpoint
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -116,17 +119,20 @@ import kotlinx.serialization.Serializable
 @Serializable data object RouteYouTubeLogin
 
 class MainActivity : ComponentActivity() {
+    private var volumeKeyHandledByLongPress = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val app = application as OrbiTuneApp
             val themeMode by app.prefs.themeMode.collectAsStateWithLifecycle(initialValue = AppThemeMode.WHITE)
+            val nowPlayingConfig by app.prefs.nowPlayingConfig.collectAsStateWithLifecycle(initialValue = NowPlayingConfig())
             val appLanguage by app.currentLanguage.collectAsStateWithLifecycle()
             val strings by app.currentStrings.collectAsStateWithLifecycle()
 
-            LaunchedEffect(themeMode) {
-                val palette = themeColorsFor(themeMode)
+            LaunchedEffect(themeMode, nowPlayingConfig.themeAccentMode) {
+                val palette = themeColorsFor(themeMode, nowPlayingConfig.themeAccentMode)
                 val transparent = Color.Transparent.toArgb()
                 enableEdgeToEdge(
                     statusBarStyle = if (palette.isLight) {
@@ -142,7 +148,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            OrbiTuneTheme(themeMode = themeMode) {
+            OrbiTuneTheme(
+                themeMode = themeMode,
+                themeAccentMode = nowPlayingConfig.themeAccentMode,
+            ) {
                 CompositionLocalProvider(LocalAppStrings provides strings) {
                     OrbiTuneRoot(
                         app = app,
@@ -152,6 +161,64 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val app = application as? OrbiTuneApp
+        val pState = if (app != null && app.isInitialized) app.playbackManager.playerState.value else null
+        if (pState != null &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            pState.volumeKeySkipEnabled && pState.isPlaying
+        ) {
+            if (event?.repeatCount == 0) {
+                volumeKeyHandledByLongPress = false
+                event.startTracking()
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
+        val app = application as? OrbiTuneApp
+        val pState = if (app != null && app.isInitialized) app.playbackManager.playerState.value else null
+        if (pState != null && pState.volumeKeySkipEnabled && pState.isPlaying) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    volumeKeyHandledByLongPress = true
+                    app!!.playbackManager.skipNext()
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    volumeKeyHandledByLongPress = true
+                    app!!.playbackManager.skipPrevious()
+                    return true
+                }
+            }
+        }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        val app = application as? OrbiTuneApp
+        val pState = if (app != null && app.isInitialized) app.playbackManager.playerState.value else null
+        if (pState != null &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            pState.volumeKeySkipEnabled && pState.isPlaying
+        ) {
+            if (!volumeKeyHandledByLongPress) {
+                val audio = getSystemService(AUDIO_SERVICE) as? AudioManager
+                val dir = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                    AudioManager.ADJUST_RAISE
+                } else {
+                    AudioManager.ADJUST_LOWER
+                }
+                audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+            }
+            volumeKeyHandledByLongPress = false
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 }
 
@@ -185,6 +252,12 @@ private fun OrbiTuneRoot(
     val playlists by app.libraryRepository.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val searchHistory by app.libraryRepository.searchHistory.collectAsStateWithLifecycle(initialValue = emptyList())
     val listeningRecap by app.libraryRepository.listeningRecap.collectAsStateWithLifecycle(initialValue = RecapUiState())
+
+    val currentTrackId = playerState.currentTrack?.id
+    val currentMoments by remember(currentTrackId) {
+        if (currentTrackId != null) app.libraryRepository.observeSongMoments(currentTrackId)
+        else flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val downloadedIds = remember(downloads) { downloads.mapTo(HashSet()) { it.videoId } }
     val favoriteIds = remember(favorites) { favorites.mapTo(HashSet()) { it.id } }
@@ -498,6 +571,7 @@ private fun OrbiTuneRoot(
                                 onBack = { navController.popBackStack() },
                                 favoriteIds = favoriteIds,
                                 onToggleFavorite = { app.playbackManager.toggleCurrentFavorite() },
+                                spectrumBands = spectrumBands,
                             )
                         }
 
@@ -672,6 +746,9 @@ private fun OrbiTuneRoot(
                         durationMs = playerState.durationMs,
                         onTogglePlayPause = { app.playbackManager.togglePlayPause() },
                         onOpenNowPlaying = { showNowPlaying = true },
+                        onSkipNext = { app.playbackManager.skipNext() },
+                        onSkipPrevious = { app.playbackManager.skipPrevious() },
+                        onSwipeUp = { showNowPlaying = true },
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -728,6 +805,12 @@ private fun OrbiTuneRoot(
                 onOpenDrivingMode = { showDrivingMode = true },
                 onToggleAbLoop = { app.playbackManager.toggleAbLoopPoint() },
                 onOpenLockScreenMode = ::openLockScreenLyricsPreview,
+                moments = currentMoments,
+                onAddMoment = {
+                    app.playbackManager.addMomentAtCurrentPosition()
+                    Toast.makeText(app, s.momentsSavedToast, Toast.LENGTH_SHORT).show()
+                },
+                onDeleteMoment = { momentId -> app.playbackManager.deleteSongMoment(momentId) },
             )
         }
 
@@ -768,6 +851,7 @@ private fun OrbiTuneRoot(
                 onOpenAudioEffects = { showAudioEffectsSheet = true },
                 onOpenDrivingMode = { showDrivingMode = true },
                 onOpenLockScreenMode = ::openLockScreenLyricsPreview,
+                onToggleVocalReducer = { app.playbackManager.setVocalReducerEnabled(!playerState.vocalReducerEnabled) },
             )
         }
 
@@ -818,6 +902,7 @@ private fun OrbiTuneRoot(
             onToggleAbLoop = { app.playbackManager.toggleAbLoopPoint() },
             onClearAbLoop = { app.playbackManager.clearAbLoop() },
             onDismiss = { showAudioEffectsSheet = false },
+            onSetVocalReducerEnabled = { app.playbackManager.setVocalReducerEnabled(it) },
         )
     }
 

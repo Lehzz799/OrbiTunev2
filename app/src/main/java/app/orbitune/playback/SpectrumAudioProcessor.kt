@@ -29,6 +29,9 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
     @Volatile
     var spatial8dEnabled: Boolean = false
 
+    @Volatile
+    var vocalReducerEnabled: Boolean = false
+
     private var spatialPhaseRad: Double = 0.0
     private var currentSampleRateHz: Int = 44_100
     private var currentChannelCount: Int = 2
@@ -71,23 +74,37 @@ class SpectrumAudioProcessor : BaseAudioProcessor() {
         }
 
         val out = replaceOutputBuffer(remaining)
-        if (spatial8dEnabled && currentChannelCount == 2) {
+        val applyStereoFx = (spatial8dEnabled || vocalReducerEnabled) && currentChannelCount == 2
+        if (applyStereoFx) {
             // Orbit around head at ~0.14 Hz (one 360-deg cycle every ~7 seconds)
             val phaseStep = (2.0 * PI * 0.14) / currentSampleRateHz.toDouble()
             val work = inputBuffer.order()
             out.order(work)
             while (inputBuffer.remaining() >= 4) {
-                val left = inputBuffer.short.toInt()
-                val right = inputBuffer.short.toInt()
-                val pan = sin(spatialPhaseRad) // -1.0 (left) .. +1.0 (right)
-                val gainL = (0.72 - 0.38 * pan).toFloat().coerceIn(0.32f, 1.12f)
-                val gainR = (0.72 + 0.38 * pan).toFloat().coerceIn(0.32f, 1.12f)
-                val outL = (left * gainL).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                val outR = (right * gainR).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                var lSample = inputBuffer.short.toFloat()
+                var rSample = inputBuffer.short.toFloat()
+                if (vocalReducerEnabled) {
+                    // Attenuate center-panned vocal energy while preserving stereo instruments & warmth
+                    val mid = (lSample + rSample) * 0.5f
+                    val side = (lSample - rSample) * 0.5f
+                    val reducedMid = mid * 0.18f
+                    val sideBoost = side * 1.15f
+                    lSample = reducedMid + sideBoost
+                    rSample = reducedMid - sideBoost
+                }
+                if (spatial8dEnabled) {
+                    val pan = sin(spatialPhaseRad) // -1.0 (left) .. +1.0 (right)
+                    val gainL = (0.72 - 0.38 * pan).toFloat().coerceIn(0.32f, 1.12f)
+                    val gainR = (0.72 + 0.38 * pan).toFloat().coerceIn(0.32f, 1.12f)
+                    lSample *= gainL
+                    rSample *= gainR
+                    spatialPhaseRad += phaseStep
+                    if (spatialPhaseRad >= 2.0 * PI) spatialPhaseRad -= 2.0 * PI
+                }
+                val outL = lSample.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                val outR = rSample.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
                 out.putShort(outL)
                 out.putShort(outR)
-                spatialPhaseRad += phaseStep
-                if (spatialPhaseRad >= 2.0 * PI) spatialPhaseRad -= 2.0 * PI
             }
             if (inputBuffer.hasRemaining()) {
                 out.put(inputBuffer)

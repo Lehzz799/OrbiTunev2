@@ -16,11 +16,13 @@ import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.RepeatMode
 import app.orbitune.data.model.SeekBarStyle
 import app.orbitune.data.model.SleepTimerState
+import app.orbitune.data.model.SongMoment
+import app.orbitune.data.model.ThemeAccentMode
 import app.orbitune.data.model.Track
 import app.orbitune.i18n.AppLanguage
 import app.orbitune.i18n.formatLocalized
 import app.orbitune.i18n.stringsFor
-import app.orbitune.lyrics.KordexLyricsParser
+import app.orbitune.lyrics.OrbiTuneLyricsParser
 import app.orbitune.overlay.IslandConfig
 import app.orbitune.overlay.IslandPreset
 import app.orbitune.overlay.IslandStyle
@@ -92,6 +94,9 @@ class OrbiTuneUnitTest {
             lockScreenLyricsEnabled = true,
             lockScreenFullModeEnabled = true,
             nowPlayingCoverStyle = NowPlayingCoverStyle.FULL_BLEED_TOP,
+            ambientMotionEnabled = true,
+            visualizerBackdropEnabled = true,
+            themeAccentMode = ThemeAccentMode.MIDNIGHT_ORBIT,
         )
         val decoded = json.decodeFromString<NowPlayingConfig>(json.encodeToString(config))
         assertEquals(config, decoded)
@@ -107,9 +112,21 @@ class OrbiTuneUnitTest {
             reverbEnabled = true,
             spatial8dEnabled = true,
             effectPreset = PlaybackEffectPreset.SLOWED_REVERB,
+            vocalReducerEnabled = true,
+            shakeToSkipEnabled = true,
+            volumeKeySkipEnabled = true,
         )
         val decodedAudio = json.decodeFromString<AudioPlaybackConfig>(json.encodeToString(audioCfg))
         assertEquals(audioCfg, decodedAudio)
+
+        val moment = SongMoment(
+            id = 42L,
+            trackId = "t1",
+            timestampMs = 64_000L,
+            label = "Reff pecah",
+            createdAt = 1_700_000_000_000L,
+        )
+        assertEquals(moment, json.decodeFromString<SongMoment>(json.encodeToString(moment)))
 
         val expectedBuiltins = listOf("Sanseriffic", "Roman Serif", "Negara Serif", "Truebo Serif", "Ursa Serif")
         val builtinLabels = PlayerFontPreset.entries.map { it.defaultDisplayName }
@@ -223,6 +240,18 @@ class OrbiTuneUnitTest {
             assertTrue(s.drivingModeTitle.isNotBlank())
             assertTrue(s.lockScreenFullModeTitle.isNotBlank())
             assertTrue(s.smartAutoplayTitle.isNotBlank())
+            assertTrue(s.karaokeModeTitle.isNotBlank())
+            assertTrue(s.ambientMotionTitle.isNotBlank())
+            assertTrue(s.visualizerBackdropTitle.isNotBlank())
+            assertTrue(s.themeAccentLockTitle.isNotBlank())
+            assertTrue(s.shakeToSkipTitle.isNotBlank())
+            assertTrue(s.volumeKeySkipTitle.isNotBlank())
+            assertTrue(s.momentsAddAction.isNotBlank())
+            assertTrue(s.vibeQuickTitle.isNotBlank())
+            assertTrue(s.shareAspectCard.isNotBlank())
+            assertTrue(s.shareAspectPoster.isNotBlank())
+            assertTrue(s.addedToQueueToast.isNotBlank())
+            ThemeAccentMode.entries.forEach { assertTrue(s.themeAccentLabel(it).isNotBlank()) }
             PlaybackEffectPreset.entries.forEach { assertTrue(s.effectPresetLabel(it).isNotBlank()) }
             LyricsRenderEngine.entries.forEach { assertTrue(s.lyricsRenderEngineLabel(it).isNotBlank()) }
             SeekBarStyle.entries.forEach { assertTrue(s.seekBarStyleLabel(it).isNotBlank()) }
@@ -309,13 +338,13 @@ class OrbiTuneUnitTest {
     }
 
     @Test
-    fun kordexLyricsParser_insertsInstrumentalBreaksAndComputesWordProgress() {
+    fun orbiTuneLyricsParser_insertsInstrumentalBreaksAndComputesWordProgress() {
         val raw = """
             [00:08.00]<00:08.00>v1: Hello <00:09.00>world
             [00:22.00]<00:22.00>v2: Answer <00:23.00>back
         """.trimIndent()
 
-        val bundle = KordexLyricsParser.parseToOrbiTuneLines(
+        val bundle = OrbiTuneLyricsParser.parseToOrbiTuneLines(
             rawContent = raw,
             songDurationMs = 36_000L,
         )
@@ -335,22 +364,22 @@ class OrbiTuneUnitTest {
         assertTrue(bundle.lines[4].isInstrumental)
 
         // Active line transitions cleanly out of instrumental break when vocals start
-        assertEquals(0, KordexLyricsParser.findActiveLineIndex(bundle.lines, 2_500L))
-        assertEquals(1, KordexLyricsParser.findActiveLineIndex(bundle.lines, 8_200L))
-        assertEquals(2, KordexLyricsParser.findActiveLineIndex(bundle.lines, 16_000L))
-        assertEquals(3, KordexLyricsParser.findActiveLineIndex(bundle.lines, 22_500L))
+        assertEquals(0, OrbiTuneLyricsParser.findActiveLineIndex(bundle.lines, 2_500L))
+        assertEquals(1, OrbiTuneLyricsParser.findActiveLineIndex(bundle.lines, 8_200L))
+        assertEquals(2, OrbiTuneLyricsParser.findActiveLineIndex(bundle.lines, 16_000L))
+        assertEquals(3, OrbiTuneLyricsParser.findActiveLineIndex(bundle.lines, 22_500L))
 
         // Word sweep progress interpolation
         val sampleWord = LyricsFormat.WordTiming(startMs = 8_000L, text = "Hello ")
-        assertEquals(0f, KordexLyricsParser.computeWordProgress(sampleWord, 9_000L, 8_000L), 0.001f)
-        assertEquals(0.5f, KordexLyricsParser.computeWordProgress(sampleWord, 9_000L, 8_500L), 0.001f)
-        assertEquals(1f, KordexLyricsParser.computeWordProgress(sampleWord, 9_000L, 9_200L), 0.001f)
+        assertEquals(0f, OrbiTuneLyricsParser.computeWordProgress(sampleWord, 9_000L, 8_000L), 0.001f)
+        assertEquals(0.5f, OrbiTuneLyricsParser.computeWordProgress(sampleWord, 9_000L, 8_500L), 0.001f)
+        assertEquals(1f, OrbiTuneLyricsParser.computeWordProgress(sampleWord, 9_000L, 9_200L), 0.001f)
     }
 
     @Test
-    fun kordexLyricsParser_parsesQrcLinesAndTimings() {
+    fun orbiTuneLyricsParser_parsesQrcLinesAndTimings() {
         val qrc = """[LyricContent="[1000,2000]Orbit(1000,800)Tune(1800,1200)"]"""
-        val bundle = KordexLyricsParser.parseToOrbiTuneLines(qrc, songDurationMs = 10_000L)
+        val bundle = OrbiTuneLyricsParser.parseToOrbiTuneLines(qrc, songDurationMs = 10_000L)
         assertTrue(bundle.hasWordTimings)
         assertEquals("OrbitTune", bundle.lines.first { !it.isInstrumental }.text)
         assertEquals(2, bundle.lines.first { !it.isInstrumental }.words.size)

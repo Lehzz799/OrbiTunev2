@@ -11,6 +11,7 @@ import app.orbitune.data.model.NowPlayingCoverStyle
 import app.orbitune.data.model.PlaybackEffectPreset
 import app.orbitune.data.model.PlayerFontPreset
 import app.orbitune.data.model.SeekBarStyle
+import app.orbitune.data.model.ThemeAccentMode
 
 class AppStringsBuilder {
     var navHome: String = ""
@@ -446,6 +447,35 @@ class AppStringsBuilder {
     var lockScreenFullModeTitle: String = ""
     var lockScreenFullModeDesc: String = ""
     var openLockScreenModeAction: String = ""
+
+    var karaokeModeTitle: String = ""
+    var karaokeModeDesc: String = ""
+    var ambientMotionTitle: String = ""
+    var ambientMotionDesc: String = ""
+    var visualizerBackdropTitle: String = ""
+    var visualizerBackdropDesc: String = ""
+    var themeAccentLockTitle: String = ""
+    var themeAccentDynamic: String = ""
+    var themeAccentLiquidSilver: String = ""
+    var themeAccentMidnightOrbit: String = ""
+    var themeAccentNeonAurora: String = ""
+    var shakeToSkipTitle: String = ""
+    var shakeToSkipDesc: String = ""
+    var volumeKeySkipTitle: String = ""
+    var volumeKeySkipDesc: String = ""
+    var momentsAddAction: String = ""
+    var momentsLabelFmt: String = ""
+    var momentsSavedToast: String = ""
+    var momentsDeleteCd: String = ""
+    var vibeQuickTitle: String = ""
+    var vibeChill: String = ""
+    var vibeLateNight: String = ""
+    var vibeHype: String = ""
+    var vibeFocus: String = ""
+    var vibeWorkout: String = ""
+    var shareAspectCard: String = ""
+    var shareAspectPoster: String = ""
+    var addedToQueueToast: String = ""
 
     fun build(): AppStrings = AppStrings(this)
 }
@@ -885,6 +915,35 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
     val lockScreenFullModeDesc: String = b.lockScreenFullModeDesc
     val openLockScreenModeAction: String = b.openLockScreenModeAction
 
+    val karaokeModeTitle: String = b.karaokeModeTitle
+    val karaokeModeDesc: String = b.karaokeModeDesc
+    val ambientMotionTitle: String = b.ambientMotionTitle
+    val ambientMotionDesc: String = b.ambientMotionDesc
+    val visualizerBackdropTitle: String = b.visualizerBackdropTitle
+    val visualizerBackdropDesc: String = b.visualizerBackdropDesc
+    val themeAccentLockTitle: String = b.themeAccentLockTitle
+    val themeAccentDynamic: String = b.themeAccentDynamic
+    val themeAccentLiquidSilver: String = b.themeAccentLiquidSilver
+    val themeAccentMidnightOrbit: String = b.themeAccentMidnightOrbit
+    val themeAccentNeonAurora: String = b.themeAccentNeonAurora
+    val shakeToSkipTitle: String = b.shakeToSkipTitle
+    val shakeToSkipDesc: String = b.shakeToSkipDesc
+    val volumeKeySkipTitle: String = b.volumeKeySkipTitle
+    val volumeKeySkipDesc: String = b.volumeKeySkipDesc
+    val momentsAddAction: String = b.momentsAddAction
+    val momentsLabelFmt: String = b.momentsLabelFmt
+    val momentsSavedToast: String = b.momentsSavedToast
+    val momentsDeleteCd: String = b.momentsDeleteCd
+    val vibeQuickTitle: String = b.vibeQuickTitle
+    val vibeChill: String = b.vibeChill
+    val vibeLateNight: String = b.vibeLateNight
+    val vibeHype: String = b.vibeHype
+    val vibeFocus: String = b.vibeFocus
+    val vibeWorkout: String = b.vibeWorkout
+    val shareAspectCard: String = b.shareAspectCard
+    val shareAspectPoster: String = b.shareAspectPoster
+    val addedToQueueToast: String = b.addedToQueueToast
+
     fun derive(block: AppStringsBuilder.() -> Unit): AppStrings =
         AppStringsBuilder().also { dst ->
             dst.navHome = navHome
@@ -1298,6 +1357,34 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
             dst.lockScreenFullModeTitle = lockScreenFullModeTitle
             dst.lockScreenFullModeDesc = lockScreenFullModeDesc
             dst.openLockScreenModeAction = openLockScreenModeAction
+            dst.karaokeModeTitle = karaokeModeTitle
+            dst.karaokeModeDesc = karaokeModeDesc
+            dst.ambientMotionTitle = ambientMotionTitle
+            dst.ambientMotionDesc = ambientMotionDesc
+            dst.visualizerBackdropTitle = visualizerBackdropTitle
+            dst.visualizerBackdropDesc = visualizerBackdropDesc
+            dst.themeAccentLockTitle = themeAccentLockTitle
+            dst.themeAccentDynamic = themeAccentDynamic
+            dst.themeAccentLiquidSilver = themeAccentLiquidSilver
+            dst.themeAccentMidnightOrbit = themeAccentMidnightOrbit
+            dst.themeAccentNeonAurora = themeAccentNeonAurora
+            dst.shakeToSkipTitle = shakeToSkipTitle
+            dst.shakeToSkipDesc = shakeToSkipDesc
+            dst.volumeKeySkipTitle = volumeKeySkipTitle
+            dst.volumeKeySkipDesc = volumeKeySkipDesc
+            dst.momentsAddAction = momentsAddAction
+            dst.momentsLabelFmt = momentsLabelFmt
+            dst.momentsSavedToast = momentsSavedToast
+            dst.momentsDeleteCd = momentsDeleteCd
+            dst.vibeQuickTitle = vibeQuickTitle
+            dst.vibeChill = vibeChill
+            dst.vibeLateNight = vibeLateNight
+            dst.vibeHype = vibeHype
+            dst.vibeFocus = vibeFocus
+            dst.vibeWorkout = vibeWorkout
+            dst.shareAspectCard = shareAspectCard
+            dst.shareAspectPoster = shareAspectPoster
+            dst.addedToQueueToast = addedToQueueToast
         }.apply(block).build()
 
     fun themeLabel(mode: AppThemeMode): String = when (mode) {
@@ -1384,6 +1471,13 @@ class AppStrings internal constructor(b: AppStringsBuilder) {
         PlaybackEffectPreset.NIGHTCORE -> effectPresetNightcore
         PlaybackEffectPreset.SPATIAL_8D -> effectPresetSpatial8d
         PlaybackEffectPreset.CUSTOM -> effectPresetCustom
+    }
+
+    fun themeAccentLabel(mode: ThemeAccentMode): String = when (mode) {
+        ThemeAccentMode.DYNAMIC_COVER -> themeAccentDynamic
+        ThemeAccentMode.LIQUID_SILVER -> themeAccentLiquidSilver
+        ThemeAccentMode.MIDNIGHT_ORBIT -> themeAccentMidnightOrbit
+        ThemeAccentMode.NEON_AURORA -> themeAccentNeonAurora
     }
 }
 

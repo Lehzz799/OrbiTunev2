@@ -121,7 +121,7 @@ import app.orbitune.playback.PlayerUiState
 import app.orbitune.ui.components.CustomizerSelectionDialog
 import app.orbitune.ui.components.CustomizerTriggerRow
 import app.orbitune.ui.components.DialogChoiceCard
-import app.orbitune.ui.components.DynamicIslandAuvalysPreviews
+import app.orbitune.ui.components.DynamicIslandOrbiTunePreviews
 import app.orbitune.ui.components.IslandPreviewPhoneBox
 import app.orbitune.ui.components.sampleIslandCover
 import app.orbitune.ui.theme.LocalOrbiTuneColors
@@ -162,6 +162,7 @@ fun DynamicIslandSettingsScreen(
     modifier: Modifier = Modifier,
     favoriteIds: Set<String> = emptySet(),
     onToggleFavorite: () -> Unit = {},
+    spectrumBands: List<Float> = emptyList(),
 ) {
     val colors = LocalOrbiTuneColors.current
     val context = LocalContext.current
@@ -399,7 +400,7 @@ fun DynamicIslandSettingsScreen(
                         color = colors.textPrimary,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    DynamicIslandAuvalysPreviews(
+                    DynamicIslandOrbiTunePreviews(
                         cfg = cfg,
                         playerState = playerState,
                         lyricsState = lyricsState,
@@ -409,6 +410,7 @@ fun DynamicIslandSettingsScreen(
                         onSeekTo = onSeekTo,
                         favoriteIds = favoriteIds,
                         onToggleFavorite = onToggleFavorite,
+                        spectrumBands = spectrumBands,
                     )
                 }
             }
